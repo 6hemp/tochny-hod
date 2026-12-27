@@ -14,19 +14,21 @@ const classes = (...names) => Object.assign(new Set(names),{contains(name){retur
 const noop = () => {};
 const hook = {addListener:noop};
 
-test('Chess.com board discovery is independent of route, input stays restricted',()=>{
+test('Every Chess.com route permits board input independently of opponent type',()=>{
   assert.equal(chessPage(lichess).id,'TestAi42');
   assert.equal(chessPage('https://lichess.org/analysis/standard').mode,'analysis');
+  assert.ok(!chessPage('https://lichess.org/analysis/standard').input);
+  assert.ok(chessPage(lichess).input);
   for (const url of [bots,bots+'?color=black','https://chess.com/ru/play/bots','https://www.chess.com/game/computer/123']) {
     assert.equal(chessPage(url).site,'chesscom');
     assert.equal(chessPage(url).mode,'game');
   }
   assert.equal(chessPage(study+'/game/computer/123').mode,'analysis');
-  for (const url of ['https://chess.com/game/live/1','https://www.chess.com/play/online',
+  for (const url of [study,bots,'https://chess.com/game/live/1','https://www.chess.com/play/online',
     'https://www.chess.com/game/daily/2','https://www.chess.com/ru/new-route?a=b#42',
     'https://www.chess.com/puzzles','https://chess.com/']) {
     assert.equal(chessPage(url).site,'chesscom');
-    assert.equal(chessPage(url).mode,'analysis');
+    assert.equal(chessPage(url).input,true);
   }
   for (const url of [undefined,'https://chess.com.invalid/play/computer','http://lichess.org/analysis',
     'https://lichess.org@other.com/analysis','http://chess.com/']) assert.equal(chessPage(url),null);
@@ -90,11 +92,11 @@ test('Cold start from a flipped board, player colour, en passant and history',()
   assert.equal(analysis.kind,'analysis');
   assert.equal(matchBoard(analysis).fen(),game.fen());
   ctx.location.href='https://www.chess.com/game/live/1';
-  assert.equal(message().state.kind,'analysis');
+  assert.equal(message().state.kind,'game');
   assert.equal(matchBoard(message().state).fen(),game.fen());
 });
 
-test('A dynamically mounted board on an unknown route is analysed for either side without Ctrl',()=>{
+test('A dynamically mounted board on an unknown route accepts Ctrl for either side',()=>{
   const {ctx,board,message,key,load}=fixture('https://www.chess.com/ru/new-board?mode=play');
   board.clientWidth=0;
   assert.equal(message().state.kind,'missing');
@@ -106,33 +108,47 @@ test('A dynamically mounted board on an unknown route is analysed for either sid
     assert.equal(state.kind,'analysis');
     assert.equal(matchBoard(state).fen(),game.fen());
     key('keydown');key('keyup');
-    assert.equal(message().queued,false);
+    assert.equal(message().ready,true);
   }
   ctx.location.href=bots;
   assert.equal(message().state.analyseBothSides,true);
   assert.equal(message().state.kind,'game');
 });
 
-test('A board with a FEN and no exposed pieces can be analysed but cannot receive clicks',()=>{
-  const {board,load,message}=fixture();
+test('A FEN-only board can receive a move only while its FEN still matches',()=>{
+  const {board,load,message,key,click}=fixture();
   const game=replay(['c4','Nf6','Nc3']);
   load(game);
   const original=board.pieces;
   board.pieces=[];
-  assert.equal(message().state.kind,'analysis');
+  board.playingAs='b';
+  const move={key:message().key,uci:'e7e5'};
   assert.equal(matchBoard(message().state).fen(),game.fen());
+  key('keydown');key('keyup');
+  const from=message('prepare',move);
+  assert.ok(from);
+  click(from);
+  board.fen=position().fen();
+  assert.equal(message('destination',move),false);
+  board.fen=game.fen();
   board.shadowRoot={querySelectorAll:()=>original};
   assert.equal(message().state.kind,'game');
   assert.equal(matchBoard(message().state).fen(),game.fen());
 });
 
-test('Runner starts the engine on a new Chess.com route and during the other side’s turn',async()=>{
-  const url='https://www.chess.com/ru/practice/custom';
-  const {ctx,load,message,board}=fixture(url);
-  const game=replay(['d4','d5','c4']);
-  load(game);
-  board.playingAs='w';
-  const calls=[];
+test('A replacement board with the same position never receives the previous Ctrl request',()=>{
+  const {ctx,board,message,key}=fixture(study);
+  const move={key:message().key,uci:'e2e4'};
+  key('keydown');key('keyup');
+  assert.equal(message().ready,true);
+  const replacement={...board};
+  ctx.document.querySelectorAll=s=>s.startsWith('wc-chess-board')?[replacement]:[];
+  assert.equal(message('prepare',move),false);
+  assert.equal(message().queued,false);
+});
+
+function runnerFixture({ctx,message,click},search) {
+  const clicks=[];
   const elements=new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id,{classList:{toggle:noop},add:noop,append:noop,
@@ -140,21 +156,59 @@ test('Runner starts the engine on a new Chess.com route and during the other sid
     return elements.get(id);
   }
   const runner=createContext({
-    URLSearchParams,AbortController,location:{search:'?runner=1'},setInterval:noop,
+    URLSearchParams,AbortController,location:{search:'?runner=1'},setInterval:noop,setTimeout:fn=>fn(),
     localStorage:{paused:'true',holdCtrl:'true'},window:{addEventListener:noop},
     document:{body:element('body'),getElementById:element,querySelectorAll:()=>[],createElement:element},
     Option:class {},chessPage,parseLimit,position,matchBoard,
-    search(game){calls.push(game.fen());return new Promise(noop);},
-    chrome:{runtime:{onMessage:hook,sendMessage:async({op,data})=>({ok:true,value:
-      op==='active' ? {id:1,url:ctx.location.href} : message(data.type,data)})}}
+    search,
+    chrome:{runtime:{onMessage:hook,sendMessage:async({op,data,type,point})=>{
+      if (op==='active') return {ok:true,value:{id:1,url:ctx.location.href,active:true}};
+      if (op==='board') return {ok:true,value:message(data.type,data)};
+      if (op==='mouse' && type==='mousePressed') {
+        clicks.push([point.x,point.y]);
+        click(point);
+      }
+      return {ok:true,value:true};
+    }}}
   });
   runInContext(source('panel').replace(/^import .*$/gm,''),runner);
+  return {runner,element,clicks};
+}
+
+test('Runner starts the engine on a new Chess.com route and during the other side’s turn',async()=>{
+  const page=fixture('https://www.chess.com/ru/practice/custom');
+  const {ctx,load,board}=page;
+  const game=replay(['d4','d5','c4']);
+  load(game);
+  board.playingAs='w';
+  const calls=[];
+  const {runner,element}=runnerFixture(page,game=>{calls.push(game.fen());return new Promise(noop);});
   await runInContext('paused=false;sync()',runner);
   assert.equal(element('message').textContent,'Ищу лучший ход…');
+  assert.equal(runInContext('playable',runner),true);
   ctx.location.href=bots;
   await runner.sync();
   assert.deepEqual(calls,[game.fen(),game.fen()]);
   assert.equal(runInContext('playable',runner),false);
+});
+
+test('Ctrl sends exactly the displayed move on game, analysis and unfamiliar board pages',async()=>{
+  for (const url of ['https://www.chess.com/game/live/42',study,'https://chess.com/ru/some-board']) {
+    const page=fixture(url);
+    const {ctx,key,board}=page;
+    board.playingAs='w';
+    let overlay;
+    ctx.document.createElementNS=()=>({dataset:{},style:{},setAttribute:noop,append:noop,remove:noop});
+    ctx.document.documentElement={append(el){overlay=el;el.isConnected=true;}};
+    const {runner,clicks}=runnerFixture(page,async()=>({uci:'e2e4'}));
+    await runInContext('paused=false;sync()',runner);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(overlay.dataset.key,'e2e4false');
+    key('keydown');key('keyup');
+    await runner.sync();
+    await runner.sync();
+    assert.deepEqual(clicks,[[360,520],[360,360]]);
+  }
 });
 
 test('Move-list fallback reads figurines, history jumps and incomplete animations',()=>{
@@ -319,13 +373,16 @@ test('Worker picks only the active site, reads displayed FEN, and rejects stale 
   await command('mouse',mouse);
   active={id:7,url:study};
   await assert.rejects(command('mouse',mouse));
-  await assert.rejects(command('attach',{url:study}));
+  await command('attach',{url:study});
+  await command('mouse',{...mouse,url:study});
+  active={id:7,url:'https://lichess.org/analysis'};
+  await assert.rejects(command('attach',{url:active.url}));
   active={id:7,url:lichess};
   await command('inject',{url:lichess});
   assert.deepEqual(scripts,['sites.js,chesscom.js,board.js','sites.js,lichess.js,board.js']);
   active={id:8,url:bots};
   await assert.rejects(command('mouse',mouse));
-  assert.equal(clicked,1);
+  assert.equal(clicked,2);
 });
 test('The Lichess adapter still reads Chessground and its analysis board',()=>{
   const game=replay(['e4','c5']);

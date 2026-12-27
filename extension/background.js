@@ -101,7 +101,7 @@ async function boardOperation({op,tabId,url,data,type,point}) {
   const tab = await activeTab();
   const page = chessPage(tab?.url);
   if (!page || tab.id !== tabId || (url && tab.url !== url)) throw Error('Вкладка с доской изменилась.');
-  if (['attach','mouse'].includes(op) && (page.mode !== 'game' || tab.url !== url)) {
+  if (['attach','mouse'].includes(op) && (!page.input || tab.url !== url)) {
     throw Error('На этой странице ввод отключён.');
   }
   if (op === 'inject') {

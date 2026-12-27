@@ -1,6 +1,6 @@
 // Chess.com keeps file/rank in square-11 .. square-88 even on a flipped board.
 globalThis.tochnyAdapter = (() => {
-  let board;
+  let board, boardNumber = 0;
   function visible(el) {
     if (!el.getClientRects().length) return false;
     const style = getComputedStyle(el);
@@ -57,23 +57,23 @@ globalThis.tochnyAdapter = (() => {
     if (document.hidden) return {kind:'hidden'};
     const page = chessPage(location.href);
     if (page?.site !== 'chesscom') return {kind:'missing'};
-    board = [...document.querySelectorAll('wc-chess-board, chess-board, #board-primary, .board:has(> .piece[class*="square-"])')]
+    const current = [...document.querySelectorAll('wc-chess-board, chess-board, #board-primary, .board:has(> .piece[class*="square-"])')]
       .filter(b => !b.classList.contains('theme-selector-preview-board') && b.clientWidth > 0)
       .sort((a,b) => b.clientWidth-a.clientWidth)[0];
+    if (board !== current) boardNumber++;
+    board = current;
     if (!board) return {kind:'missing'};
     const flipped = board.classList.contains('flipped') || !!board.closest('.board-flipped');
-    const id = page.id;
+    const id = page.id+'#'+boardNumber;
     let pieces = placement();
-    const waiting = {kind:page.mode,id,flipped,pieces:null};
+    const waiting = {kind:page.mode,id,flipped,pieces:null,freeMoves:page.mode === 'analysis'};
     if (pieces === null) return waiting;
     const validFen = value => typeof value === 'string' && value.length <= 120 &&
       /^[prnbqkPRNBQK1-8/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36])(?: \d{1,4} [1-9]\d{0,4})?$/.test(value);
     const modelFen = metadata?.fen?.trim();
     const boardFen = [modelFen,board.getAttribute('fen'),board.dataset.fen].find(validFen);
-    // A renderer without accessible piece elements can still expose a complete FEN.
-    // In this case analysis is possible, but click targets cannot be verified.
-    const fenOnly = !pieces;
-    if (fenOnly && boardFen) pieces = boardFen.split(' ')[0];
+    // Board-level FEN is re-read before both clicks, even on canvas boards.
+    if (!pieces && boardFen) pieces = boardFen.split(' ')[0];
     if (!pieces || (validFen(modelFen) && !modelFen.startsWith(pieces+' '))) return waiting;
     const fen = [boardFen,
       document.querySelector('input[aria-label="FEN"],input[name="fen"],textarea[name="fen"]')?.value]
@@ -81,11 +81,12 @@ globalThis.tochnyAdapter = (() => {
     const historyState = history();
     const reviewing = !!metadata?.reviewing || historyState.reviewing;
     const ended = metadata?.ended || [...document.querySelectorAll('.game-over-modal, .game-over-modal-content')].some(visible);
-    const kind = ended || fenOnly ? 'analysis' : page.mode;
+    const kind = ended ? 'analysis' : page.mode;
     const color = ['w','b'].includes(metadata?.color) ? metadata.color : flipped ? 'b' : 'w';
     const fields = fen?.split(' ');
     const ply = fields ? (fields[5] ? 2*(Number(fields[5])-1) + Number(fields[1] === 'b') : undefined) : historyState.ply;
     return {kind,id,flipped,pieces,fen,ply,color,reviewing,analyseBothSides:true,
+      freeMoves:kind === 'analysis' || reviewing,
       moves:fen ? [] : historyState.moves};
   }
 
@@ -93,6 +94,6 @@ globalThis.tochnyAdapter = (() => {
     snapshot, get board() { return board; }, fixedOverlay:true,
     busy: () => [...board.querySelectorAll('.piece.dragging,.piece.selected,.hint,.capture-hint')].some(visible),
     menu,
-    choice: (container,job) => container.querySelector('.promotion-piece.'+job.state.color+job.uci[4])
+    choice: (container,job) => container.querySelector('.promotion-piece.'+(job.uci[3]==='8'?'w':'b')+job.uci[4])
   };
 })();

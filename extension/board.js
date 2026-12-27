@@ -14,7 +14,8 @@
   let retryAfter = 0;
   let notice = '';
   const holdDelay = 300;
-  const stamp = state => [state.id,state.ply,state.pieces].join(':');
+  const stamp = state => [state.id,state.ply,state.pieces,chessCom ? state.fen : ''].join(':');
+  const acceptsInput = state => state.freeMoves || (state.kind === 'game' && !state.reviewing);
   const release = () => { heldSince = pressedPosition = undefined; };
   const cancel = () => { release(); queuedPosition = pending = undefined; };
   const stop = () => { activeGame = undefined; clearTimeout(lease); cancel(); };
@@ -27,8 +28,8 @@
       !window.getSelection()?.toString().trim();
   }
   function onGame(state) {
-    return chrome.runtime?.id && activeGame && state.kind === 'game' && state.id === activeGame &&
-      !state.reviewing && state.pieces && usable() && !promotionMenu();
+    return chrome.runtime?.id && activeGame && acceptsInput(state) && state.id === activeGame &&
+      state.pieces && usable() && !promotionMenu();
   }
   function available(state) {
     return onGame(state) && !adapter.busy();
@@ -190,12 +191,12 @@
     const key = JSON.stringify(state);
     if (state.pieces && stamp(state) !== queuedPosition) queuedPosition = undefined;
     displayedKey = key;
-    if (state.kind === 'game' && state.pieces && !state.reviewing && stamp(state) !== consumed) {
+    if (acceptsInput(state) && state.pieces && stamp(state) !== consumed) {
       consumed = undefined;
       notice = '';
     }
-    if (message.enabled && state.kind === 'game' && !state.reviewing) {
-      if (activeGame !== state.id) release();
+    if (message.enabled && acceptsInput(state)) {
+      if (activeGame !== state.id) cancel();
       activeGame = state.id;
       clearTimeout(lease);
       lease = setTimeout(stop,1800);

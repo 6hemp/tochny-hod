@@ -85,7 +85,7 @@ $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
   let text = inputError;
-  const analysisOnly = lastState?.kind === 'analysis' || lastState?.reviewing;
+  const analysisOnly = !lastState?.freeMoves && (lastState?.kind === 'analysis' || lastState?.reviewing);
   const otherSide = lastState?.analyseBothSides && lastState.pieces && !playable && !$('move').hidden;
   if (enabled) text = inputError || (analysisOnly ? 'Для этой позиции доступны только подсказки.' :
     otherSide ? 'Сейчас ход соперника. Ctrl сработает в ваш ход.' :
@@ -130,12 +130,13 @@ async function clickSquare(target, point, modifiers = 0) {
   }
 }
 async function playRequested(tab, key, round) {
+  const uci = candidate?.uci;
   const valid = () => runner && round === generation && !paused && currentTab === tab.id && currentKey === key &&
-    $('shortcut').checked && playable && candidate;
+    $('shortcut').checked && playable && uci;
   if (!valid()) return;
   const stillActive = async () => {
     const active = await activeTab();
-    return valid() && active?.id === tab.id && active.active && active.url === tab.url && chessPage(active.url)?.mode === 'game';
+    return valid() && active?.id === tab.id && active.active && active.url === tab.url && chessPage(active.url)?.input;
   };
   try {
     if (attached && attached.tabId !== tab.id) disconnect();
@@ -151,11 +152,10 @@ async function playRequested(tab, key, round) {
     if (attached?.tabId !== tab.id) return;
     const target = {...attached,url:tab.url};
     const session = attached;
-    const uci = candidate.uci;
     const ask = type => boardMessage(tab.id,{type,key,uci},tab.url);
     try {
       const from = await ask('prepare');
-      if (!from || !valid() || attached !== session) return;
+      if (!from || !valid() || candidate?.uci !== uci || attached !== session) return;
       await clickSquare(target,from);
       await delay(45);
       if (!await stillActive()) return;
@@ -233,7 +233,7 @@ function analyse(state, refreshing = false) {
   if (game.isCheckmate()) return message('Мат', '', context, turn);
   if (game.isStalemate()) return message('Пат', '', context, turn);
   if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
-  playable = live && !state.reviewing && game.turn() === state.color;
+  playable = state.freeMoves === true || (live && !state.reviewing && game.turn() === state.color);
   if (live && !state.analyseBothSides && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
   if (refreshing && arrow && !$('move').hidden) set('detail','Пересчитываю…');
   else message('Ищу лучший ход…','',context,turn);
@@ -303,7 +303,9 @@ async function sync() {
     // Keep the session across moves and Ctrl releases to avoid banner flicker.
     if (!$('shortcut').checked) disconnect();
     if (currentKey === key) {
-      if (response.ready && request.enabled && candidate) await playRequested(tab,key,round);
+      if (response.ready && request.enabled && candidate && (!$('arrows').checked || request.arrow === candidate.uci)) {
+        await playRequested(tab,key,round);
+      }
       return;
     }
     cancel();
