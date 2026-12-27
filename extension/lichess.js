@@ -15,7 +15,8 @@ globalThis.tochnyAdapter = (() => {
       return cachedGame = {
         id, color:data.player?.color, spectator:!!data.player?.spectator,
         variant:data.game.variant?.key || data.game.variant,
-        initialMoves:steps.map(s => s.uci).filter(Boolean), initialFen:data.game.fen,
+        initialMoves:steps.map(s => s.san || s.uci).filter(Boolean), initialFen:data.game.fen,
+        startFen:(!steps[0]?.uci && !steps[0]?.san ? steps[0]?.fen : undefined) || data.game.initialFen,
         positions:Object.fromEntries(steps.filter(s => Number.isInteger(s.ply) && s.fen).map(s => [s.ply,s.fen]))
       };
     } catch { return; }
@@ -25,47 +26,49 @@ globalThis.tochnyAdapter = (() => {
   function notation(node) {
     let san = node.textContent.replace(/[♔-♟]/g, c => 'KQRBNPKQRBNP'[figurines.indexOf(c)])
       .replace(/[\s\u200b\u200e\u200f\ufe0f]/g,'').replace(/½\??$/,'')
-      .replace(/0/g,'O').replace(/^[P]/,'').replace(/[!?]+$/,'');
-    const symbol = node.querySelector('[data-symbol]')?.dataset.symbol;
+      .replace(/^\d+(?:\.+|…)/,'').replace(/0/g,'O').replace(/^[P]/,'').replace(/[!?⁇⁈⁉‼]+$/,'');
+    const symbol = node.dataset?.symbol || node.querySelector('[data-symbol]')?.dataset.symbol;
     if (symbol && /^[KQRBN]$/.test(symbol) && !san.startsWith(symbol)) san = symbol + san;
     return /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san) ? san : '';
   }
 
-  function historyState(root) {
+  function historyState(root,analysis=false) {
     // The analysis link identifies the displayed ply, even if notation is hidden.
-    const link = root.querySelector('a[href*="/'+id+'/"][href*="/analysis#"]');
+    const link = !analysis && root.querySelector('a[href*="/'+id+'/"][href*="/analysis#"]');
     const hashPly = /^#\d+$/.test(link?.hash) ? Number(link.hash.slice(1)) : undefined;
-    const buttons = Array.from(root.querySelectorAll('button.repeatable[data-ply]'));
+    const buttons = analysis ? [] : Array.from(root.querySelectorAll('button.repeatable[data-ply]'));
     const next = buttons[2];
     const nextPly = Number(next?.dataset.ply);
     const prevPly = Number(buttons[1]?.dataset.ply);
     const navPly = Number.isInteger(nextPly) ? nextPly - 1 : Number.isInteger(prevPly) ? prevPly + 1 : undefined;
     // Lichess changes the custom element names. Detect the repeated move-number,
     // white SAN, black SAN structure as well as known versions of its score sheet.
-    let list = root.querySelector('dv2x, l4x, .moves, .move-list');
-    if (!list) {
+    let list = analysis ? root.querySelector('.areplay, .analyse__moves, .puzzle__moves, .tview2') :
+      root.querySelector('dv2x, l4x, .moves, .move-list');
+    if (!list && !analysis) {
       for (const el of root.querySelectorAll('*')) {
         if (el.childElementCount < 2 || !/^\d+\.?$/.test(el.firstElementChild.textContent.trim())) continue;
         if (notation(el.children[1])) { list = el; break; }
       }
     }
-    const nodes = list ? Array.from(list.children) : Array.from(root.querySelectorAll('aux8, kwdb, move, .move'));
+    const candidates = (list || root).querySelectorAll('aux8, kwdb, move, .move, [data-san]');
+    const nodes = candidates.length && (analysis || !list?.children?.length) ? candidates : list?.children ?? [];
     const moves = [];
     let marked, offset = 0;
     for (const node of nodes) {
-      if (node.matches('.result-wrap, .result')) continue;
+      if (node.matches('.result-wrap, .result') || node.closest?.('comment, .comment, .variation, variation')) continue;
       const text = node.textContent.trim();
       if (!moves.length && /^\d+\.?$/.test(text)) offset = 2 * (parseInt(text,10)-1);
       if (!moves.length && text === '…') offset++;
-      const san = notation(node);
+      const san = node.dataset?.san || notation(node);
       if (!san) continue;
       moves.push(san);
-      if (node.matches('.active, .bfCf, [aria-current="true"]')) marked = offset + moves.length;
+      if (node.matches('.active, .bfCf, [aria-current="true"]') || node.querySelector('[aria-current="true"]')) marked = offset + moves.length;
     }
     const total = moves.length ? offset + moves.length : undefined;
     const ply = hashPly ?? navPly ?? marked ?? total;
     const reviewing = (next && !next.disabled && Number.isInteger(nextPly)) || (total != null && ply < total);
-    return {ply, reviewing:!!reviewing, moves:offset ? [] : moves.slice(0,ply)};
+    return {ply, reviewing:!!reviewing, moves:moves.slice(0,ply == null ? moves.length : Math.max(0,ply-offset)),offset};
   }
 
   function cellIndex(box, rect, flipped) {
@@ -163,7 +166,9 @@ globalThis.tochnyAdapter = (() => {
     const turn = lastMoveTurn(pieces,flipped) ||
       (active?.matches('.white') ? 'b' : active?.matches('.black') ? 'w' : undefined) ||
       pov || (puzzle ? (flipped ? 'b' : 'w') : undefined);
-    return {...base,pieces,turn,initialMoves:puzzle ? puzzleHistory() : undefined};
+    const history = historyState(root,true);
+    return {...base,pieces,turn,moves:history.moves,offset:history.offset,
+      initialMoves:puzzle ? puzzleHistory() : metadata?.moves,startFen:metadata?.startFen};
   }
 
   function snapshot(metadata) {
@@ -192,6 +197,7 @@ globalThis.tochnyAdapter = (() => {
       /ход соперника|waiting for opponent|opponent.s turn/i.test(turnText) ? false : undefined;
     return {kind:'game', id, color, flipped, pieces:placement(board,flipped), ...history,
       reviewing:history.reviewing || !!local?.spectator, initialFen:local?.initialFen, initialMoves:local?.initialMoves,
+      startFen:local?.startFen,
       fen:local?.positions?.[history.ply], yourTurn};
   }
 

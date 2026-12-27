@@ -12,13 +12,17 @@
     return state;
   }
   let activeGame, activeSeries, heldSince, pressedPosition, queuedPosition, pending, consumed, displayedKey;
+  let press = 0, settlingUntil = 0, selectedByUs;
   let retryAfter = 0;
   let notice = '';
   const holdDelay = 300;
   const stamp = state => [state.id,state.ply,state.pieces,chessCom || state.freeMoves ? state.fen || state.turn : ''].join(':');
   const acceptsInput = state => state.freeMoves || (state.kind === 'game' && !state.reviewing);
   const release = () => { heldSince = pressedPosition = undefined; };
-  const clearRequest = () => { pressedPosition = queuedPosition = pending = undefined; };
+  const clearRequest = () => {
+    pressedPosition = queuedPosition = pending = selectedByUs = undefined;
+    settlingUntil = 0;
+  };
   const cancel = () => { heldSince = undefined; clearRequest(); };
   const stop = () => { activeGame = activeSeries = undefined; clearTimeout(lease); cancel(); };
   const holding = () => heldSince != null && performance.now()-heldSince >= holdDelay;
@@ -34,8 +38,16 @@
     return chrome.runtime?.id && activeGame && acceptsInput(state) && state.id === activeGame &&
       state.pieces && usable() && !promotionMenu();
   }
+  function resumeSelection(state) {
+    if (!selectedByUs || selectedByUs.key !== JSON.stringify(state)) return false;
+    const {x,y} = point(selectedByUs.uci,state.flipped);
+    return Array.from(board.querySelectorAll(chessCom ? '.piece.selected, .highlight' : 'square.selected')).some(el=>{
+      const rect = el.getBoundingClientRect();
+      return rect.width && rect.height && Math.abs(rect.left+rect.width/2-x)<2 && Math.abs(rect.top+rect.height/2-y)<2;
+    });
+  }
   function available(state) {
-    return onGame(state) && !adapter.busy();
+    return onGame(state) && (!adapter.busy() || resumeSelection(state));
   }
   function requested(state) {
     return queuedPosition === stamp(state) || holding();
@@ -64,6 +76,7 @@
     }
     job.target = undefined;
     job.clicks++;
+    selectedByUs = job.clicks === 1 ? {key:job.key,uci:job.uci} : undefined;
     if (job.clicks !== 2) return;
     const played = consumed = stamp(job.state);
     const deadline = retryAfter = performance.now() + 1500;
@@ -85,26 +98,32 @@
     if (e.key !== 'Control' || !plain(e)) return cancel();
     if (e.repeat || !activeGame || !usable()) return;
     const state = snapshot();
-    if (!available(state)) return;
+    if (!acceptsInput(state) || state.id !== activeGame || promotionMenu() ||
+        (adapter.busy() && !resumeSelection(state))) return;
+    press++;
+    // The main-world FEN can still belong to the previous animation frame.
+    // Bind this press once the same board settles, before allowing any click.
+    settlingUntil = state.pieces ? 0 : performance.now()+1000;
     // A missed click may be retried only by a fresh key press, never by a hold.
-    if (flexibleInput && consumed === stamp(state) && !pending && performance.now() >= retryAfter) {
+    if (consumed === stamp(state) && !pending && performance.now() >= retryAfter) {
       consumed = undefined;
       notice = '';
     }
     heldSince = performance.now();
-    pressedPosition = stamp(state);
+    pressedPosition = state.pieces ? stamp(state) : undefined;
   },true);
   window.addEventListener('keyup', e => {
     if (!e.isTrusted) return;
     if (e.key !== 'Control') return cancel();
     const position = pressedPosition;
-    const short = heldSince != null && performance.now()-heldSince < holdDelay;
     release();
     // The first poll or debugger attachment can take longer than holdDelay.
     // Preserve the first request on release until a click pair has been sent.
-    if (!position || (!short && !flexibleInput) || !plain(e)) return;
+    if (!plain(e)) return cancel();
+    if (!position) return;
     const state = snapshot();
-    if (stamp(state) === position && consumed !== position && available(state)) queuedPosition = position;
+    if (state.id === activeGame && consumed !== position && usable() &&
+        (!state.pieces || (stamp(state) === position && available(state)))) queuedPosition = position;
   },true);
 
   function clear() {
@@ -165,6 +184,11 @@
           !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(message.uci)) return reply(false);
       const job = pending = {key:message.key, state, uci:message.uci, clicks:0};
       setTimeout(() => { if (pending === job) pending = undefined; },2200);
+      if (adapter.busy()) {
+        if (selectedByUs?.uci !== job.uci || !resumeSelection(state)) return reply(false);
+        job.clicks = 1;
+        return reply({resume:true});
+      }
       return reply(aim(job,point(job.uci,state.flipped),board));
     }
     if (message.type === 'destination') {
@@ -173,7 +197,7 @@
       // Releasing Ctrl between clicks stops the series after this move.
       // A manual click, Esc, loss of focus or navigation still cancels the job.
       if (!job || job.key !== message.key || job.clicks !== 1 || !usable() ||
-          (!flexibleInput && !requested(state)) || JSON.stringify(state) !== job.key) return reply(false);
+          JSON.stringify(state) !== job.key) return reply(false);
       return reply(aim(job,point(job.uci.slice(2),state.flipped),board));
     }
     if (message.type === 'promotion') {
@@ -192,6 +216,7 @@
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
+    if (selectedByUs?.key !== key) selectedByUs = undefined;
     flexibleInput = chessCom || !!state.freeMoves;
     if (state.pieces && stamp(state) !== queuedPosition) queuedPosition = undefined;
     displayedKey = key;
@@ -201,7 +226,8 @@
     }
     const series = state.kind === 'analysis' || state.kind === 'missing' ? chessPage(location.href)?.series : undefined;
     const continuing = series && series === activeSeries && holding() && usable();
-    const waiting = continuing && (state.kind === 'missing' || (state.kind === 'analysis' && !state.pieces));
+    const waiting = continuing && !acceptsInput(state) &&
+      (state.kind === 'missing' || (state.kind === 'analysis' && !state.pieces));
     if (message.enabled && (acceptsInput(state) || waiting)) {
       if (activeGame !== state.id || activeSeries !== series || waiting) {
         // Only the physical hold can span a board replacement. Never carry a
@@ -211,14 +237,21 @@
       }
       activeGame = waiting ? undefined : state.id;
       activeSeries = series;
+      if (settlingUntil && (state.pieces || performance.now() > settlingUntil)) {
+        if (performance.now() <= settlingUntil && available(state) && consumed !== stamp(state)) {
+          if (heldSince != null) pressedPosition = stamp(state);
+          else queuedPosition = stamp(state);
+        }
+        settlingUntil = 0;
+      }
       clearTimeout(lease);
       lease = setTimeout(stop,1800);
     } else stop();
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    const selection = flexibleInput && onGame(state) && adapter.busy();
-    reply({state, key, notice:selection ? 'deselect' : notice, holding:heldSince != null,
+    const selection = onGame(state) && adapter.busy() && !resumeSelection(state);
+    reply({state, key, press, notice:selection ? 'deselect' : notice, holding:heldSince != null,
       queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);

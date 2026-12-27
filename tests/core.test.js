@@ -71,6 +71,16 @@ test('Exact position keeps castling and en passant without a move list',()=>{
   assert.equal(moveInfo(restored,'e5d6').san,'exd6');
   assert.equal(restored.getCastlingRights('w').k,true);
 });
+test('A partial list continues the recorded opening or a custom start, without assuming extra rights',()=>{
+  const start=replay(['e4','a6']);
+  const game=replay(['e5','d5'],start.fen());
+  const state={kind:'game',pieces:game.fen().split(' ')[0],ply:4,moves:['e5','d5'],offset:2};
+  assert.equal(matchBoard({...state,initialMoves:['e4','a6']}).fen(),game.fen());
+  assert.equal(matchBoard({...state,startFen:start.fen()}).fen(),game.fen());
+  assert.ok(matchBoard({...state,initialMoves:['d4','h6']}).approximate);
+  const noRights=start.fen().replace('KQkq','-');
+  assert.equal(matchBoard({...state,startFen:noRights}).getCastlingRights('w').k,false);
+});
 test('Bundled engine matches upstream 19.0.2',async()=>{
   for (const [ext,hash] of Object.entries({js:'Lsuod1DcTb1HCFwZdWEJgPDO26h+urLkepH0O6XDQEw=',wasm:'7k8RW9stMsrflsraEEoFtewlfXrW9XWCGQtJvHHwlt4='})) {
     const bytes=await readFile('extension/vendor/stockfish-19-lite-single.'+ext);

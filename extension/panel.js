@@ -135,7 +135,8 @@ $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = prefs.paused === 'true', currentTab, currentUrl, currentKey, lastState, arrow, analysis, previous, previousId;
 let attached, detaching, inputError = '';
-let candidate, boardNotice = '', playable = false;
+let retry;
+let candidate, lastClick, boardNotice = '', playable = false;
 $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
@@ -149,6 +150,7 @@ function controls() {
 }
 $('shortcut').onchange = () => {
   prefs.holdCtrl = $('shortcut').checked;
+  retry = undefined;
   inputError = '';
   if (!$('shortcut').checked) disconnect();
   controls();
@@ -170,7 +172,14 @@ function disableInput(text) {
 function onDetach(source) {
   if (attached && source.tabId === attached.tabId) {
     attached = undefined;
-    disableInput('debuggerOff');
+    retry = undefined;
+    if (source.reason === 'canceled_by_user') {
+      disableInput('debuggerOff');
+    } else {
+      inputError = 'reconnect';
+      controls();
+    }
+    sync();
   }
 }
 
@@ -184,11 +193,14 @@ async function clickSquare(target, point, modifiers = 0) {
     await bridge('mouse',{...target,type,point:{x,y,modifiers}});
   }
 }
-async function playRequested(tab, key, round) {
+async function playRequested(tab, key, round, request) {
   const uci = candidate?.uci;
   const valid = () => runner && round === generation && !paused && currentTab === tab.id && currentKey === key &&
     $('shortcut').checked && playable && uci;
   if (!valid()) return;
+  if (retry && retry.key === key && retry.press === request.press) {
+    if (Date.now() < retry.after || (!request.holding && retry.failures >= 3)) return;
+  } else retry = undefined;
   const stillActive = async () => {
     const active = await activeTab();
     return valid() && active?.id === tab.id && active.active && active.url === tab.url && chessPage(active.url)?.input;
@@ -201,6 +213,7 @@ async function playRequested(tab, key, round) {
       const target = {tabId:tab.id,url:tab.url};
       await bridge('attach',target);
       attached = target;
+      if (!valid()) return disconnect();
       await delay(180);
     }
     if (!await stillActive()) return;
@@ -211,8 +224,10 @@ async function playRequested(tab, key, round) {
     try {
       const from = await ask('prepare');
       if (!from || !valid() || candidate?.uci !== uci || attached !== session) return;
-      await clickSquare(target,from);
-      await delay(45);
+      if (!from.resume) {
+        await clickSquare(target,from);
+        await delay(45);
+      }
       if (!await stillActive()) return;
       const to = await ask('destination');
       if (!to || !valid() || attached !== session) return;
@@ -220,6 +235,10 @@ async function playRequested(tab, key, round) {
       // Ctrl on the destination click asks Lichess to show the promotion menu
       // even when auto-queen is enabled.
       await clickSquare(target,to,promotes && chessPage(tab.url)?.site === 'lichess' ? 2 : 0);
+      if (valid()) lastClick = {game:previous,uci};
+      retry = undefined;
+      inputError = '';
+      controls();
       if (promotes) {
         for (let attempt=0; attempt<12 && await stillActive(); attempt++) {
           const choice = await ask('promotion');
@@ -235,7 +254,13 @@ async function playRequested(tab, key, round) {
     }
   } catch {
     if (await stillActive().catch(() => false)) {
-      disableInput('inputFailed');
+      // Discard a stale session even if Chrome missed the detach notification.
+      // Only a still-held key or the same unconsumed tap can request a retry.
+      disconnect();
+      const failures = (retry?.failures ?? 0)+1;
+      retry = {key,press:request.press,failures,after:Date.now()+Math.min(3000,400*2**(failures-1))};
+      inputError = 'inputFailed';
+      controls();
     }
   }
 }
@@ -276,9 +301,10 @@ function analyse(state, refreshing = false) {
   if (live || (state.kind === 'analysis' && 'pieces' in state)) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
-    game = matchBoard(state, previous);
+    game = matchBoard(state, previous,previous && previous === lastClick?.game ? lastClick.uci : undefined);
     if (!game) return message(state.pieces ? 'unknownTurn' : 'updating',state.pieces ? 'showMoves' : '',context);
     previous = game;
+    lastClick = undefined;
   } else {
     if (!state.fen) return message('noPosition','openFen',context);
     try { game = position(state.fen); }
@@ -362,7 +388,7 @@ async function sync() {
     if (!$('shortcut').checked) disconnect();
     if (currentKey === key) {
       if (response.ready && request.enabled && candidate && (!$('arrows').checked || request.arrow === candidate.uci)) {
-        await playRequested(tab,key,round);
+        await playRequested(tab,key,round,response);
       }
       return;
     }
@@ -502,6 +528,11 @@ window.addEventListener('storage',e => {
   renderPresets();
   $('arrows').checked = prefs.arrows !== 'false';
   $('shortcut').checked = prefs.holdCtrl === 'true';
+  if (e.key === 'holdCtrl') {
+    retry = undefined;
+    inputError = '';
+    sync();
+  }
   if (!$('shortcut').checked) disconnect();
   controls();
   if (runner && !['arrows','holdCtrl'].includes(e.key)) refreshLimit();

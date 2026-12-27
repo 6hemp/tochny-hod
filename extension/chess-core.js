@@ -37,7 +37,7 @@ function atPly(game) {
 
 // The board is authoritative. History is useful for special rights, but isn't
 // required to open a position. Never attach a FEN from a different ply.
-export function matchBoard(state, previous) {
+export function matchBoard(state, previous, played) {
   if (!['game','analysis'].includes(state.kind) || !state.pieces) return null;
   const ply = Number.isSafeInteger(state.ply) && state.ply >= 0 ? state.ply : undefined;
   const matches = g => g.fen().split(' ')[0] === state.pieces && (ply == null || atPly(g) === ply);
@@ -48,17 +48,52 @@ export function matchBoard(state, previous) {
       if (matches(game)) return game;
     } catch { /* Ignore incomplete snapshots. */ }
   }
-  if (previous && !previous.approximate && (ply == null || ply === atPly(previous)+1)) {
-    for (const move of previous.moves({verbose:true})) {
-      if (move.after.split(' ')[0] === state.pieces) return position(move.after);
+  if (previous && !previous.approximate) {
+    const next = game => {
+      if (ply != null && ply !== atPly(game)+1) return;
+      const move = game.moves({verbose:true}).find(m=>m.after.split(' ')[0] === state.pieces);
+      if (move) return position(move.after);
+    };
+    const direct = next(previous);
+    if (direct) return direct;
+    // Both clicks and the opponent's reply can occur between two polls.
+    // Accept the predicted continuation only if a legal reply matches exactly.
+    if (played && (ply == null || ply === atPly(previous)+2)) {
+      try {
+        const reply = next(replay([played],previous.fen()));
+        if (reply) return reply;
+      } catch { /* The site may have rejected or changed the move. */ }
     }
   }
-  for (const moves of [state.moves, state.initialMoves]) {
-    if (!moves?.length || (ply != null && moves.length < ply)) continue;
+  const {moves, initialMoves, startFen, offset = 0} = state;
+  let startPly = 0;
+  if (startFen) {
+    try { startPly = atPly(position(startFen)); } catch { /* Try the ordinary score sheet. */ }
+  }
+  const lines = [];
+  if (moves?.length) {
+    if (startFen && (!offset || offset === startPly)) lines.push([moves,startFen,startPly]);
+    else if (!offset) lines.push([moves,undefined,0]);
+    // A partial score sheet can continue a known opening or a puzzle PGN.
+    const prefix = offset ? offset-startPly : state.puzzle ? initialMoves?.length : 0;
+    if (prefix > 0 && initialMoves?.length >= prefix) {
+      lines.push([initialMoves.slice(0,prefix).concat(moves),startFen,startPly]);
+    }
+  }
+  if (initialMoves?.length) lines.push([initialMoves,startFen,startPly]);
+  for (const [line,fen,base] of lines) {
+    const count = ply == null ? line.length : ply-base;
+    if (count < 0 || count > line.length) continue;
     try {
-      const game = replay(moves.slice(0,ply));
+      const game = replay(line.slice(0,count),fen);
       if (matches(game)) return position(game.fen());
     } catch { /* Ignore notation that doesn't describe this position. */ }
+  }
+  if (startFen && !moves?.length && !initialMoves?.length) {
+    try {
+      const start = position(startFen);
+      if (matches(start)) return start;
+    } catch { /* Ignore an invalid starting position. */ }
   }
   if (ply == null || ply === 0 || ply === 1) {
     const start = position();

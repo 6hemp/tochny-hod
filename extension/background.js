@@ -81,10 +81,14 @@ function readChessBoard(url) {
 function readLichessBoard(url) {
   if (location.href !== url) return null;
   const analysis = globalThis.site?.analysis ?? globalThis.lichess?.analysis;
-  const fen = analysis?.node?.fen;
+  const nodes = analysis?.nodeList;
+  const fen = analysis?.node?.fen ?? (Array.isArray(nodes) ? nodes.at(-1)?.fen : null);
   const variant = analysis?.data?.game?.variant?.key;
+  const line = !fen && Array.isArray(nodes) && nodes.length <= 1024 ? nodes : null;
   return {
     fen:typeof fen === 'string' && fen.length <= 120 ? fen : null,
+    startFen:typeof line?.[0]?.fen === 'string' ? line[0].fen.slice(0,120) : undefined,
+    moves:line?.slice(1).map(node=>String(node?.san || node?.uci || '').slice(0,12)),
     variant:typeof variant === 'string' && variant.length < 32 ? variant : null
   };
 }
@@ -212,9 +216,9 @@ chrome.tabs.onUpdated.addListener((id,change) => {
   }
 });
 chrome.tabs.onRemoved.addListener(invalidate);
-chrome.debugger.onDetach.addListener(({tabId}) => {
+chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (ownedTab !== tabId) return;
   ownedTab = undefined;
   pressedMouse = undefined;
-  chrome.runtime.sendMessage({target:'runner-detached',tabId}).catch(() => {});
+  chrome.runtime.sendMessage({target:'runner-detached',tabId,reason}).catch(() => {});
 });

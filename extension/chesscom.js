@@ -30,7 +30,7 @@ globalThis.tochnyAdapter = (() => {
   function notation(el) {
     if (el.nodeType === 3) return el.nodeValue;
     if (el.nodeType !== 1) return '';
-    if (el.dataset.figurine) return el.dataset.figurine;
+    if (el.dataset?.figurine) return el.dataset.figurine;
     return [...el.childNodes].map(notation).join('');
   }
 
@@ -38,13 +38,15 @@ globalThis.tochnyAdapter = (() => {
     const sheet = document.querySelector('wc-vertical-move-list, wc-simple-move-list, wc-move-list, vertical-move-list, .move-list-component, [data-test-element="move-list"]')
       || document.querySelector('#board-layout-sidebar');
     if (!sheet) return {reviewing:false,moves:[]};
-    let nodes = [...sheet.querySelectorAll('.node')].filter(n => !n.querySelector('.node'));
-    if (!nodes.length) nodes = [...sheet.querySelectorAll('[data-node]')];
+    const list = sheet.shadowRoot || sheet;
+    let nodes = [...list.querySelectorAll('.node')].filter(n => !n.querySelector('.node'));
+    if (!nodes.length) nodes = [...list.querySelectorAll('[data-node], [data-san], .move-text-component')];
     const moves = [];
     let marked;
     for (const el of nodes) {
-      const san = notation(el).replace(/[\s\u200b\u200e\u200f]/g,'').replace(/^\d+\.+/,'')
-        .replace(/[?!]+$/,'').replace(/0/g,'O');
+      const san = (el.dataset?.san || notation(el)).replace(/[\s\u200b\u200e\u200f]/g,'').replace(/^\d+(?:\.+|…)/,'')
+        .replace(/[♔-♟]/g,c=>'KQRBNPKQRBNP'['♔♕♖♗♘♙♚♛♜♝♞♟'.indexOf(c)])
+        .replace(/[?!⁇⁈⁉‼]+$/,'').replace(/0/g,'O').replace(/^P/,'');
       if (!/^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san)) continue;
       moves.push(san);
       if (el.matches('.selected,.active,.current,[aria-current="true"]') || el.querySelector('.selected')) marked = moves.length;
