@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Точный ход • шахматный тренер",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Подсказки Stockfish 19 на доске анализа и против встроенного компьютера Lichess. Один ход по Ctrl.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },

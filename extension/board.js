@@ -6,7 +6,7 @@
   let id, analysis, board;
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   let overlay, expiry, candidate, lease, cachedInit, cachedGame;
-  let pressed, consumedKey, notice = '';
+  let pressed, armedKey, consumedKey, displayedKey, notice = '';
   const moveField = () => document.querySelector('.keyboard-move input.ready:not([disabled]):not([readonly])');
   const cancelTap = () => { pressed = undefined; };
   const plainControl = e => e.isTrusted && e.key === 'Control' && !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
@@ -16,22 +16,23 @@
   window.addEventListener('blur',cancelTap);
   document.addEventListener('visibilitychange',cancelTap);
   window.addEventListener('keydown', e => {
-    if (!candidate || !plainControl(e) || e.repeat || pressed || consumedKey === candidate.key) return cancelTap();
+    if (e.repeat && plainControl(e) && pressed?.code === e.code) return;
+    if (!armedKey || !plainControl(e) || pressed || consumedKey === armedKey) return cancelTap();
     const field = moveField();
     if (!field || field.value || !field.getClientRects().length || !window.getSelection().isCollapsed) return;
     if (e.target !== field && e.target !== document.body && !board?.contains(e.target)) return;
-    if (JSON.stringify(snapshot()) !== candidate.key || board.querySelector('square.selected')) return;
+    if (JSON.stringify(snapshot()) !== armedKey || board.querySelector('square.selected')) return;
     field.focus({preventScroll:true});
-    if (document.activeElement === field) pressed = {candidate,field,code:e.code,time:e.timeStamp};
+    if (document.activeElement === field) pressed = {key:armedKey,field,code:e.code};
   },true);
-  // Keep the user's real key event. Only supply notation to the visible move
-  // field for an isolated Ctrl tap in the exact position the panel displayed.
+  // A press may start before Stockfish finishes. Only the matching release can
+  // supply a move, and only if the visible position has not changed.
   window.addEventListener('keyup', e => {
     const tap = pressed;
     cancelTap();
     if (!tap || !chrome.runtime?.id || !plainControl(e) || e.code !== tap.code ||
-        tap.field !== e.target || tap.field.value || e.timeStamp-tap.time > 900 ||
-        tap.candidate !== candidate || JSON.stringify(snapshot()) !== candidate.key ||
+        tap.field !== e.target || tap.field.value || !candidate || tap.key !== candidate.key ||
+        armedKey !== tap.key || JSON.stringify(snapshot()) !== candidate.key ||
         board.querySelector('square.selected')) return;
     const field = tap.field;
     const text = candidate.san.replace(/[+#]$/,'');
@@ -58,13 +59,62 @@
       const color = opponent.color || ({white:'black', black:'white'})[data.player?.color];
       const level = opponent.ai ?? opponent.aiLevel;
       if (!['white','black'].includes(color) || opponent.user || !Number.isInteger(level)) return;
-      const moves = Array.isArray(data.steps) ? data.steps.map(s => s.uci).filter(Boolean).join(' ') : '';
+      const steps = Array.isArray(data.steps) ? data.steps : [];
+      const moves = steps.map(s => s.uci).filter(Boolean).join(' ');
       cachedInit = el;
       return cachedGame = {
         id, variant:game.variant?.key || game.variant, status:game.status?.name || (game.status?.id === 20 ? 'started' : game.status),
-        players:{[color]:{aiLevel:level}}, moves, fen:game.fen
+        players:{[color]:{aiLevel:level}}, moves, fen:game.fen,
+        positions:Object.fromEntries(steps.filter(s => Number.isInteger(s.ply) && s.fen).map(s => [s.ply,s.fen]))
       };
     } catch { return; }
+  }
+
+  const figurines = '♔♕♖♗♘♙♚♛♜♝♞♟';
+  function notation(node) {
+    let san = node.textContent.replace(/[♔-♟]/g, c => 'KQRBNPKQRBNP'[figurines.indexOf(c)])
+      .replace(/[\s\u200b\u200e\u200f\ufe0f]/g,'').replace(/½\??$/,'')
+      .replace(/0/g,'O').replace(/^[P]/,'').replace(/[!?]+$/,'');
+    const symbol = node.querySelector('[data-symbol]')?.dataset.symbol;
+    if (symbol && /^[KQRBN]$/.test(symbol) && !san.startsWith(symbol)) san = symbol + san;
+    return /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san) ? san : '';
+  }
+
+  function historyState(root) {
+    // The analysis link identifies the displayed ply, even if notation is hidden.
+    const link = root.querySelector('a[href*="/'+id+'/"][href*="/analysis#"]');
+    const hashPly = /^#\d+$/.test(link?.hash) ? Number(link.hash.slice(1)) : undefined;
+    const buttons = Array.from(root.querySelectorAll('button.repeatable[data-ply]'));
+    const next = buttons[2];
+    const nextPly = Number(next?.dataset.ply);
+    const prevPly = Number(buttons[1]?.dataset.ply);
+    const navPly = Number.isInteger(nextPly) ? nextPly - 1 : Number.isInteger(prevPly) ? prevPly + 1 : undefined;
+    // Lichess changes the custom element names. Detect the repeated move-number,
+    // white SAN, black SAN structure as well as known versions of its score sheet.
+    let list = root.querySelector('dv2x, l4x, .moves, .move-list');
+    if (!list) {
+      for (const el of root.querySelectorAll('*')) {
+        if (el.childElementCount < 2 || !/^\d+\.?$/.test(el.firstElementChild.textContent.trim())) continue;
+        if (notation(el.children[1])) { list = el; break; }
+      }
+    }
+    const nodes = list ? Array.from(list.children) : Array.from(root.querySelectorAll('aux8, kwdb, move, .move'));
+    const moves = [];
+    let marked, offset = 0;
+    for (const node of nodes) {
+      if (node.matches('.result-wrap, .result')) continue;
+      const text = node.textContent.trim();
+      if (!moves.length && /^\d+\.?$/.test(text)) offset = 2 * (parseInt(text,10)-1);
+      if (!moves.length && text === '…') offset++;
+      const san = notation(node);
+      if (!san) continue;
+      moves.push(san);
+      if (node.matches('.active, .bfCf, [aria-current="true"]')) marked = offset + moves.length;
+    }
+    const total = moves.length ? offset + moves.length : undefined;
+    const ply = hashPly ?? navPly ?? marked ?? total;
+    const reviewing = (next && !next.disabled && Number.isInteger(nextPly)) || (total != null && ply < total);
+    return {ply, reviewing:!!reviewing, moves:offset ? [] : moves.slice(0,ply)};
   }
 
   // Some pages no longer retain their initial JSON after loading. Require the
@@ -118,16 +168,13 @@
     const local = readAI(root,flipped);
     if (!local) return {kind:'blocked'};
     if (root.querySelector('.result-wrap, .rcontrols .result, .rstatus .result')) return { kind: 'over' };
-    const list = root.querySelector('l4x, .moves, .move-list');
-    const items = Array.from((list || root).querySelectorAll('kwdb, move, .move'));
-    const active = items.findIndex(el => el.classList.contains('active'));
-    if (active >= 0 && active < items.length - 1) return { kind: 'past' };
-    const moves = items.map(el => {
-      const san = el.textContent.trim().split(/\s/)[0];
-      const symbol = el.querySelector('piece[data-symbol]')?.dataset.symbol;
-      return symbol && /^[KQRBN]$/.test(symbol) && !san.startsWith(symbol) ? symbol + san : san;
-    }).filter(Boolean);
-    return { kind: 'ai', id, local, flipped, pieces: placement(board, flipped), moves };
+    const history = historyState(root);
+    const {positions,...info} = local;
+    const turnText = document.title;
+    const yourTurn = history.ply != null ? undefined : /ваш ход|your turn/i.test(turnText) ? true :
+      /ход соперника|waiting for opponent|opponent.s turn/i.test(turnText) ? false : undefined;
+    return {kind:'ai', id, local:info, flipped, pieces:placement(board,flipped), ...history,
+      fen:positions?.[history.ply], yourTurn};
   }
 
   function clear() {
@@ -169,20 +216,35 @@
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message.type === 'stop' && message.key === displayedKey) {
+      armedKey = candidate = undefined;
+      cancelTap();
+      clear();
+      reply(true);
+      return;
+    }
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
+    displayedKey = key;
     if (consumedKey !== key) { consumedKey = undefined; notice = ''; }
-    if (state.kind === 'ai' && state.pieces && message.play && key === message.key &&
+    if (state.kind === 'ai' && !state.reviewing && state.pieces && message.enabled && key === message.key) {
+      if (armedKey !== key) cancelTap();
+      armedKey = key;
+      clearTimeout(lease);
+      lease = setTimeout(() => {candidate = armedKey = undefined; cancelTap();},1400);
+    } else {
+      armedKey = undefined;
+      cancelTap();
+    }
+    if (armedKey && message.play &&
         /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(message.play)) {
       if (candidate?.key !== key || candidate.san !== message.play) candidate = {key, san:message.play};
-      clearTimeout(lease);
-      lease = setTimeout(() => {candidate = undefined;},1400);
     } else candidate = undefined;
     if (message.arrow && key === message.key && (state.kind === 'ai' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice});
+    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:!!pressed});
   });
   document.addEventListener('visibilitychange', clear);
 })();

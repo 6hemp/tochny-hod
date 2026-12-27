@@ -43,31 +43,52 @@ export function replay(moves, start = 'startpos') {
   return game;
 }
 
-// The public export may omit recent moves. Never suggest a move for a stale position.
+function atPly(game) {
+  return (game.moveNumber() - 1) * 2 + Number(game.turn() === 'b');
+}
+
+// The board is authoritative. History is useful for special rights, but isn't
+// required to open a position. Never attach a FEN from a different ply.
 export function matchBoard(state, verified, previous) {
   if (state.kind !== 'ai' || state.id !== verified?.id || !state.pieces) return null;
-  const matches = g => g.fen().split(' ')[0] === state.pieces;
-  for (const moves of [state.moves, verified.moves].filter(m => m?.length)) {
+  const ply = Number.isSafeInteger(state.ply) && state.ply >= 0 ? state.ply : undefined;
+  const matches = g => g.fen().split(' ')[0] === state.pieces && (ply == null || atPly(g) === ply);
+  for (const fen of [state.fen, verified.fen]) {
+    if (!fen || fen.split(' ')[0] !== state.pieces) continue;
     try {
-      const game = replay(moves);
+      const game = position(fen);
       if (matches(game)) return game;
-    } catch { /* The website may still be updating its notation. */ }
+    } catch { /* Ignore incomplete snapshots. */ }
   }
-  let initial = position();
-  if (verified.fen) {
-    try { initial = position(verified.fen); } catch { /* use the standard starting position */ }
-  }
-  for (const source of previous ? [previous, initial] : [initial]) {
-    const game = new Chess(source.fen());
-    if (matches(game)) return game;
-    for (const move of game.moves({verbose:true})) {
-      if (move.after.split(' ')[0] === state.pieces) {
-        game.move(move);
-        return game;
-      }
+  if (previous && !previous.approximate && (ply == null || ply === atPly(previous)+1)) {
+    for (const move of previous.moves({verbose:true})) {
+      if (move.after.split(' ')[0] === state.pieces) return position(move.after);
     }
   }
-  return null;
+  for (const moves of [state.moves, verified.moves]) {
+    if (!moves?.length || (ply != null && moves.length < ply)) continue;
+    try {
+      const game = replay(moves.slice(0,ply));
+      if (matches(game)) return position(game.fen());
+    } catch { /* Ignore notation that doesn't describe this position. */ }
+  }
+  if (ply == null || ply === 0 || ply === 1) {
+    const start = position();
+    if (matches(start)) return start;
+    if (ply !== 0) for (const move of start.moves({verbose:true})) {
+      if (move.after.split(' ')[0] === state.pieces) return position(move.after);
+    }
+  }
+  const turn = ply != null ? (ply % 2 ? 'b' : 'w') :
+    state.yourTurn === true ? verified.color : state.yourTurn === false ? (verified.color === 'w' ? 'b' : 'w') : undefined;
+  if (!turn || ply === 0) return null;
+  // Without a score sheet or exact FEN, castling and en passant cannot be
+  // deduced from piece placement alone. Exclude both rather than invent rights.
+  try {
+    const game = position(state.pieces+' '+turn+' - - 0 '+(Math.floor((ply ?? 0)/2)+1));
+    game.approximate = true;
+    return game;
+  } catch { return null; }
 }
 
 export function moveInfo(game, uci, pv = []) {

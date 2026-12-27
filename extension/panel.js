@@ -8,16 +8,17 @@ $('duration').value = prefs.duration || '1500';
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
-let candidate, keyboard = false, boardNotice = '';
+let candidate, keyboard = false, boardNotice = '', holding = false, playable = false;
 $('shortcut').checked = prefs.shortcut === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
   $('keyboardSettings').hidden = !enabled || keyboard;
-  let text = 'Включите, чтобы сделать один показанный ход по Ctrl.';
+  $('warning').hidden = !enabled;
+  let text = '';
   if (enabled && !keyboard) text = 'Включите в Lichess ввод ходов с клавиатуры и обновите вкладку с партией.';
-  else if (enabled) text = boardNotice || (candidate
-    ? 'На странице партии коротко нажмите Ctrl, чтобы сыграть ' + candidate.san + '.'
-    : 'Дождитесь подсказки и нажмите Ctrl на странице партии.');
+  else if (enabled) text = boardNotice || (holding
+    ? (candidate ? 'Отпустите Ctrl для хода ' + candidate.san + '.' : 'Ctrl зажат. Идёт расчёт…')
+    : candidate ? 'Нажмите и отпустите Ctrl для хода ' + candidate.san + '.' : '');
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
@@ -28,7 +29,11 @@ $('shortcut').onchange = () => {
 
 function cancel() {
   analysis?.abort();
+  if (currentTab && (playable || arrow)) {
+    chrome.tabs.sendMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
+  }
   currentKey = arrow = candidate = undefined;
+  playable = holding = false;
   boardNotice = '';
   $('single').hidden = true;
   controls();
@@ -50,11 +55,10 @@ function message(title, details = '', context = 'Ожидание', turn = '') {
 function analyse(state) {
   if (state.kind === 'blocked') return message('Подсказки отключены', 'Не удалось подтвердить игру со встроенным компьютером Lichess.');
   if (state.kind === 'over') return message('Партия завершена', 'Перейдите на доску анализа, чтобы разобрать варианты.');
-  if (state.kind === 'past') return message('Вернитесь к последнему ходу');
   if (state.kind === 'hidden') return message('Вкладка неактивна');
   if (state.kind === 'missing') return message('Доска не найдена', 'Откройте доску анализа или начните партию с компьютером.');
   const training = state.kind === 'ai';
-  const context = training ? 'Против компьютера' : 'Доска анализа';
+  const context = state.reviewing ? 'Просмотр партии' : training ? 'Против компьютера' : 'Доска анализа';
   let game, verified;
   if (training) {
     try { verified = verifyGame(state.local,state.id); }
@@ -62,9 +66,9 @@ function analyse(state) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
     game = matchBoard(state, verified, previous);
-    if (!game) return message('Сверяю позицию…','Если позиция не обновляется, включите список ходов и обычную 2D-доску.',context);
+    if (!game) return message(state.pieces ? 'Не определена очередь хода' : 'Обновляю доску…',state.pieces ? 'Проверьте видимость списка ходов.' : '',context);
     previous = game;
-    $('single').hidden = false;
+    $('single').hidden = !!state.reviewing;
   } else {
     if (!state.fen) return message('Не вижу позицию','Под доской откройте вкладку FEN / PGN.',context);
     try { game = position(state.fen); }
@@ -74,7 +78,9 @@ function analyse(state) {
   if (game.isCheckmate()) return message('Мат', '', context, turn);
   if (game.isStalemate()) return message('Пат', '', context, turn);
   if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
-  if (training && game.turn() !== verified.color) return message('Ход компьютера', 'Подсказка появится после ответа соперника.',context,turn);
+  if (training && !state.reviewing && game.turn() !== verified.color) return message('Ход компьютера', 'Подсказка появится после ответа соперника.',context,turn);
+  playable = training && !state.reviewing;
+  if (playable && $('shortcut').checked) queueMicrotask(sync);
   message('Ищу лучший ход…','',context,turn);
   const { signal } = analysis = new AbortController();
   search(game, Number($('duration').value), signal, ({depth, score}) => {
@@ -82,12 +88,12 @@ function analyse(state) {
   }).then(result => {
     if (signal.aborted) return;
     arrow = result.uci;
-    if (training) {
+    if (training && !state.reviewing) {
       candidate = {san:result.san};
       controls();
     }
     for (const field of ['from','to','san','depth','score','line']) set(field,result[field] ?? '—');
-    set('detail','');
+    set('detail',game.approximate ? 'Без истории ходов. Рокировка и взятие на проходе не учтены.' : '');
     $('move').hidden = $('variation').hidden = false;
     $('message').hidden = true;
     sync();
@@ -114,7 +120,7 @@ async function sync() {
       return;
     }
     const request = {
-      type:'position', key:currentKey,
+      type:'position', key:currentKey, enabled:playable && $('shortcut').checked,
       arrow:$('arrows').checked ? arrow : null, play:$('shortcut').checked ? candidate?.san : null
     };
     let response;
@@ -128,6 +134,7 @@ async function sync() {
     if (round !== generation) return;
     keyboard = response.keyboard;
     boardNotice = response.notice;
+    holding = response.holding;
     controls();
     if (currentKey === key) return;
     cancel();

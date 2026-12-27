@@ -27,6 +27,7 @@ try {
     throw Error(expr+'\n'+await panel.evaluate('document.body.innerText')+'\n'+JSON.stringify(errors));
   };
   await wait(panel,'!!document.querySelector("#duration")');
+  assert.equal(await panel.evaluate('document.querySelectorAll("a:not(#keyboardSettings), footer").length'),0);
   assert.equal((await panel.evaluate('chrome.sidePanel.getPanelBehavior()')).openPanelOnActionClick,true);
   await panel.evaluate('document.querySelector("#duration").value="400"');
   const site = await tab();
@@ -104,6 +105,7 @@ try {
       window.played.push(move.san);
       board.move(move.from,move.to);
       e.target.value='';
+      document.querySelector('a').hash='#2';
       document.querySelector('l4x').insertAdjacentHTML('beforeend','<kwdb>'+move.san+'</kwdb>');
     });
   </script>`;
@@ -122,11 +124,56 @@ try {
   await screenshot('computer');
   await down(); await key('keyDown','c','KeyC',2); await key('keyUp','c','KeyC',2); await up();
   assert.deepEqual(await site.evaluate('window.played'),[]);
-  await down(); await up();
+  await panel.evaluate('document.querySelector("#duration").value="1500";document.querySelector("#duration").dispatchEvent(new Event("change"))');
+  await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
+  await delay(150);
+  await down();
+  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Отпустите Ctrl")');
+  await delay(1000);
+  assert.deepEqual(await site.evaluate('window.played'),[]);
+  const heldBest = await panel.evaluate('document.querySelector("#san").textContent');
+  await up();
   await wait(site,'window.played.length===1');
   await down(); await up();
-  assert.deepEqual(await site.evaluate('window.played'),[best]);
+  assert.deepEqual(await site.evaluate('window.played'),[heldBest]);
   await wait(panel,'document.querySelector("#message").textContent==="Ход компьютера"');
   assert.deepEqual(errors,[]);
-  console.log('Chrome • /game/ route, real Chessground, black after Nf3, Ctrl+C ignored, one Ctrl tap played',best);
+  console.log('Chrome • Ctrl+C ignored, no move while held, release plays one move',heldBest);
+
+  const san = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2'.split(' ');
+  const page = fixture;
+  const fenAt = ply => replay(san.slice(0,ply)).fen();
+  const createFixture = (ply, sheet) => page
+    .replace("game.move('Nf3');","game.load('"+fenAt(ply)+"');")
+    .replace('analysis#1','analysis#'+ply)
+    .replace('<l4x><kwdb>Nf3</kwdb></l4x>',sheet);
+  const score = '<DV2X>' + san.map((m,i)=>
+    (i%2===0 ? '<UkxZ>'+(i/2+1)+'</UkxZ>' : '')+
+    '<aux8'+(i===20?' class="bfCf"':'')+'>'+m+'</aux8>').join('')+'</DV2X>';
+  fixture = createFixture(21,score);
+  await panel.evaluate('localStorage.duration="400"');
+  await site.go('https://lichess.org/game/TestAi42XXXX');
+  await wait(site,'!!document.querySelector("dv2x") && !!window.played');
+  await panel.send('Page.reload');
+  await wait(site,'!!document.querySelector("svg[data-key]")');
+  await wait(panel,'document.querySelector("#move")?.hidden===false && !document.querySelector("#detail").textContent');
+  const legalAt = async ply => {
+    const move = await panel.evaluate('document.querySelector("#san").textContent');
+    assert.ok(replay(san.slice(0,ply)).moves().includes(move),'illegal move at ply '+ply+': '+move);
+  };
+  await legalAt(21);
+  await screenshot('midgame');
+  console.log('Chrome • restarted panel in midgame at ply 21');
+  fixture = createFixture(8,score.replace('aux8 class="bfCf"','aux8'));
+  await site.go('https://lichess.org/game/TestAi42XXXX');
+  await wait(panel,'document.querySelector("#context").textContent==="Просмотр партии" && !document.querySelector("#move").hidden');
+  await legalAt(8);
+  await down(); await up();
+  assert.deepEqual(await site.evaluate('window.played'),[]);
+  fixture = createFixture(17,'');
+  await site.go('https://lichess.org/game/TestAi42XXXX');
+  await wait(panel,'document.querySelector("#detail").textContent.includes("Без истории") && !document.querySelector("#move").hidden');
+  await legalAt(17);
+  console.log('Chrome • history jump to ply 8, no move submitted, no-list cold start at ply 17');
+  assert.deepEqual(errors,[]);
 } finally { await browser.close(); }

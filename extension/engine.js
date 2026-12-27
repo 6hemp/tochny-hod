@@ -20,10 +20,7 @@ export function search(game, milliseconds, signal, progress = () => {}) {
       if (data === 'uciok') {
         engine.postMessage('isready');
       } else if (data === 'readyok') {
-        const history = game.history({verbose:true});
-        const start = history.length ? history[0].before : game.fen();
-        const moves = history.length ? ' moves ' + history.map(m => m.lan).join(' ') : '';
-        engine.postMessage('position fen ' + start + moves);
+        engine.postMessage('position fen ' + game.fen());
         engine.postMessage('go movetime ' + milliseconds);
       } else if (data.startsWith('info depth ')) {
         const info = data.match(/^info depth (\d+).* score (cp|mate) (-?\d+).* pv (.+)$/);

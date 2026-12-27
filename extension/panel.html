@@ -26,12 +26,6 @@
       <h2 id="message">Подключаюсь к доске…</h2>
       <p id="detail"></p>
     </section>
-    <section id="single" hidden>
-      <label class="row">Ход по Ctrl<input type="checkbox" id="shortcut" role="switch"></label>
-      <p class="note" id="playStatus" role="status"></p>
-      <a class="open" id="keyboardSettings" href="https://lichess.org/account/preferences/game-behavior" target="_blank" rel="noopener noreferrer" hidden>Настройки игры Lichess <span>↗</span></a>
-      <p class="note">Lichess запрещает программные ходы через интерфейс даже в игре с компьютером. Есть риск блокировки аккаунта.</p>
-    </section>
     <section id="variation" hidden>
       <div class="caption">Вариант движка</div>
       <div id="line" dir="ltr"></div>
@@ -46,15 +40,14 @@
         </select>
       </div>
       <label class="row">Стрелка на доске<input type="checkbox" id="arrows" role="switch" checked></label>
+      <section id="single" hidden>
+        <label class="row">Ход по Ctrl<input type="checkbox" id="shortcut" role="switch"></label>
+        <p class="note" id="playStatus" role="status"></p>
+        <a id="keyboardSettings" href="https://lichess.org/account/preferences/game-behavior#inputMovesWithTheKeyboard" target="_blank" rel="noopener noreferrer" hidden>Настройки ввода ↗</a>
+        <p class="note" id="warning" hidden>Программные ходы запрещены правилами Lichess.</p>
+      </section>
     </div>
-    <a class="open" href="https://lichess.org/setup/ai" target="_blank" rel="noopener noreferrer">Играть с компьютером <span>↗</span></a>
-    <a class="open" href="https://lichess.org/analysis" target="_blank" rel="noopener noreferrer">Открыть доску анализа <span>↗</span></a>
-    <p class="note">Подсказки работают против встроенного компьютера и на доске анализа.</p>
   </main>
-  <footer>
-    <a href="https://lichess.org/page/fair-play" target="_blank" rel="noopener noreferrer">Правила Lichess</a>
-    <a href="vendor/about.txt" target="_blank" rel="noopener">О движке</a>
-  </footer>
   <script type="module" src="panel.js"></script>
 </body>
 </html>
