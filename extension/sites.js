@@ -10,9 +10,7 @@ globalThis.chessPage = function chessPage(url) {
   }
   if (!['https://www.chess.com','https://chess.com'].includes(origin)) return null;
   const path = pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i,'');
-  if (/^\/analysis(?:\/|$)/.test(path)) return {site:'chesscom', mode:'analysis'};
-  if (/^\/(?:play\/(?:computer|bots)|game\/computer)(?:\/|$)/.test(path)) {
-    return {site:'chesscom', mode:'game', id:'chesscom'+path};
-  }
-  return null;
+  // Discover the board on any Chess.com path. Only mouse input depends on the route.
+  const input = /^\/(?:play\/(?:computer|bots)|game\/computer)(?:\/|$)/.test(path);
+  return {site:'chesscom', mode:input ? 'game' : 'analysis', id:'chesscom'+path};
 };

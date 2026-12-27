@@ -55,7 +55,7 @@ chrome.runtime.onConnect.addListener(port => {
 // The isolated adapter checks these values against the visible pieces.
 function readChessBoard(url) {
   if (location.href !== url) return null;
-  const board = [...document.querySelectorAll('wc-chess-board, chess-board')]
+  const board = [...document.querySelectorAll('wc-chess-board, chess-board, #board-primary, .board:has(> .piece[class*="square-"])')]
     .filter(b => !b.classList.contains('theme-selector-preview-board') && b.clientWidth > 0)
     .sort((a,b) => b.clientWidth-a.clientWidth)[0];
   const game = board?.game;

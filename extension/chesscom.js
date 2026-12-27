@@ -5,7 +5,10 @@ globalThis.tochnyAdapter = (() => {
   const menu = () => [...document.querySelectorAll('.promotion-window')].find(visible);
   function placement() {
     const cells = Array(64).fill('1');
-    const pieces = board.querySelectorAll('.piece:not(.ghost):not(.captured)');
+    const selector = '.piece:not(.ghost):not(.captured)';
+    let pieces = board.querySelectorAll(selector);
+    if (!pieces.length && board.shadowRoot) pieces = board.shadowRoot.querySelectorAll(selector);
+    if (!pieces.length) return undefined;
     for (const piece of pieces) {
       if (piece.closest('.promotion-window')) continue;
       if (piece.matches('.dragging, .animating')) return null;
@@ -50,30 +53,35 @@ globalThis.tochnyAdapter = (() => {
     if (document.hidden) return {kind:'hidden'};
     const page = chessPage(location.href);
     if (page?.site !== 'chesscom') return {kind:'missing'};
-    board = [...document.querySelectorAll('wc-chess-board, chess-board')]
+    board = [...document.querySelectorAll('wc-chess-board, chess-board, #board-primary, .board:has(> .piece[class*="square-"])')]
       .filter(b => !b.classList.contains('theme-selector-preview-board') && b.clientWidth > 0)
       .sort((a,b) => b.clientWidth-a.clientWidth)[0];
     if (!board) return {kind:'missing'};
     const flipped = board.classList.contains('flipped') || !!board.closest('.board-flipped');
-    const id = page.id || 'chesscom:analysis';
-    const pieces = placement();
+    const id = page.id;
+    let pieces = placement();
     const waiting = {kind:page.mode,id,flipped,pieces:null};
-    if (!pieces) return waiting;
+    if (pieces === null) return waiting;
     const validFen = value => typeof value === 'string' && value.length <= 120 &&
       /^[prnbqkPRNBQK1-8/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36])(?: \d{1,4} [1-9]\d{0,4})?$/.test(value);
     const modelFen = metadata?.fen?.trim();
-    if (validFen(modelFen) && !modelFen.startsWith(pieces+' ')) return waiting;
-    const fen = [modelFen,board.getAttribute('fen'),board.dataset.fen,
+    const boardFen = [modelFen,board.getAttribute('fen'),board.dataset.fen].find(validFen);
+    // A renderer without accessible piece elements can still expose a complete FEN.
+    // In this case analysis is possible, but click targets cannot be verified.
+    const fenOnly = !pieces;
+    if (fenOnly && boardFen) pieces = boardFen.split(' ')[0];
+    if (!pieces || (validFen(modelFen) && !modelFen.startsWith(pieces+' '))) return waiting;
+    const fen = [boardFen,
       document.querySelector('input[aria-label="FEN"],input[name="fen"],textarea[name="fen"]')?.value]
       .find(value => validFen(value) && value.startsWith(pieces+' '));
     const historyState = history();
     const reviewing = !!metadata?.reviewing || historyState.reviewing;
     const ended = metadata?.ended || [...document.querySelectorAll('.game-over-modal, .game-over-modal-content')].some(visible);
-    if (page.mode === 'game' && ended && !reviewing) return {kind:'over'};
+    const kind = ended || fenOnly ? 'analysis' : page.mode;
     const color = ['w','b'].includes(metadata?.color) ? metadata.color : flipped ? 'b' : 'w';
     const fields = fen?.split(' ');
     const ply = fields ? (fields[5] ? 2*(Number(fields[5])-1) + Number(fields[1] === 'b') : undefined) : historyState.ply;
-    return {kind:page.mode,id,flipped,pieces,fen,ply,color,reviewing,
+    return {kind,id,flipped,pieces,fen,ply,color,reviewing,analyseBothSides:true,
       moves:fen ? [] : historyState.moves};
   }
 

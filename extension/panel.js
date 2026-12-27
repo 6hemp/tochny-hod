@@ -85,7 +85,9 @@ $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
   let text = inputError;
-  if (enabled) text = inputError || boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.';
+  const analysisOnly = lastState?.kind === 'analysis' || lastState?.reviewing;
+  if (enabled) text = inputError || (analysisOnly ? 'Для этой позиции доступны только подсказки.' :
+    boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.');
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
@@ -210,7 +212,7 @@ function analyse(state, refreshing = false) {
   if (state.kind === 'variant') return message('Другой вариант шахмат','Движок рассчитан на стандартные правила.');
   if (state.kind === 'over') return message('Партия завершена', 'Перейдите на доску анализа, чтобы разобрать варианты.');
   if (state.kind === 'hidden') return message('Вкладка неактивна');
-  if (state.kind === 'missing') return message('Доска не найдена', 'Откройте партию или доску анализа.');
+  if (state.kind === 'missing') return message('Доска не найдена', 'Жду появления доски на странице.');
   const live = state.kind === 'game';
   const context = state.reviewing ? 'Просмотр партии' : live ? 'Партия' : 'Доска анализа';
   let game;
@@ -230,7 +232,7 @@ function analyse(state, refreshing = false) {
   if (game.isStalemate()) return message('Пат', '', context, turn);
   if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
   playable = live && !state.reviewing && game.turn() === state.color;
-  if (live && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
+  if (live && !state.analyseBothSides && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
   if (refreshing && arrow && !$('move').hidden) set('detail','Пересчитываю…');
   else message('Ищу лучший ход…','',context,turn);
   const { signal } = analysis = new AbortController();
@@ -274,7 +276,8 @@ async function sync() {
       if (currentKey !== 'outside') {
         cancel();
         currentKey = 'outside';
-        message('Lichess или Chess.com','Откройте партию с компьютером или доску анализа.');
+        if (tab && !tab.url) message('Нет доступа к вкладке','Проверьте доступ расширения к сайту в Chrome.');
+        else message('Lichess или Chess.com','Откройте партию или доску анализа.');
       }
       return;
     }
@@ -303,6 +306,7 @@ async function sync() {
     cancel();
     currentKey = key;
     lastState = state;
+    controls();
     analyse(state);
   } catch {
     if (round !== generation) return;
