@@ -1,9 +1,14 @@
 * { box-sizing:border-box }
 [hidden] { display:none !important }
 :root { color-scheme:light; --ink:#142c25; --accent:#12664b; --line:#dce4dc; --faint:#52675f; font:15px/1.5 "Segoe UI",sans-serif; background:#f6f7f2; color:var(--ink) }
-body { margin:auto; padding:22px clamp(14px,5vw,25px); max-width:540px }
+/* The panel fits --space to the visible content. The compact end is still usable on short screens. */
+body {
+  --space:0px;
+  margin:auto; max-width:540px; padding-inline:clamp(14px,5vw,25px);
+  padding-block:calc(7px + 1.5 * var(--space)) calc(4px + 1.8 * var(--space));
+}
 header,.status,.hero,.row,.metrics { display:flex; align-items:center; justify-content:space-between; gap:8px }
-header { gap:10px; margin-bottom:22px }
+header { gap:10px; margin-bottom:calc(4px + 1.8 * var(--space)) }
 h1,h2,p { margin:0 }
 h1 { font-size:clamp(17px,5.6vw,23px); letter-spacing:-.7px; font-weight:700 }
 .brand { margin-right:auto; line-height:1.15 }
@@ -20,55 +25,54 @@ small { color:var(--faint); font-size:11px; font-weight:500; letter-spacing:.25p
 .language-list button:hover { background:#f0f4ee }
 .language-list [aria-pressed=true] { background:#e4f2e9; color:var(--accent) }
 .language-list [aria-pressed=true]::after { content:'✓'; margin-left:auto }
-footer { display:flex; justify-content:center }
+footer { display:flex; justify-content:center; padding-top:var(--space) }
 #donate { display:inline-flex; align-items:center; gap:6px; color:var(--faint); font-size:12px; padding:3px 5px }
 #donate:hover,#donate:focus-visible { color:var(--accent) }
 button,input,select { color:inherit; font:inherit }
 button,select,input[type="checkbox"] { cursor:pointer }
-.popup { width:364px; padding:9px 18px 4px }
-.popup header { margin-bottom:4px }
-.run-controls { margin-bottom:9px }
-.run-controls .row { min-height:40px }
-#runStatus { color:var(--faint); font-size:12px; margin-top:4px }
+.popup { width:364px; padding-inline:18px }
+.run-controls { margin-bottom:calc(3px + .6 * var(--space)) }
+.run-controls .row { min-height:calc(33px + .7 * var(--space)) }
+#runStatus { color:var(--faint); font-size:12px; margin-top:1px }
 button { border:0; border-radius:9px; background:none; font-weight:600; padding:10px 6px }
 a { color:var(--accent); text-decoration:none }
 a:hover,.text:hover { text-decoration:underline }
 :focus-visible { outline:3px solid #269371; outline-offset:3px }
-.status { font-size:13px; font-weight:600; margin-bottom:11px }
+.status { font-size:13px; font-weight:600; margin-bottom:calc(3px + .8 * var(--space)) }
 .status span { display:flex; align-items:center; gap:7px }
 .status span::before { content:''; display:block; width:8px; height:8px; border-radius:50%; background:#96a49b }
 .status span.live::before { background:#188a62; box-shadow:0 0 0 3px #d6efdd }
 .text { color:var(--accent); padding:3px }
-.card { height:198px; border-radius:18px; padding:21px 19px; background:#162e28; color:#f3fff8; position:relative; isolation:isolate; overflow:auto }
+.card { height:calc(141px + 5.7 * var(--space)); border-radius:18px; padding:calc(8px + 1.3 * var(--space)) 19px; background:#162e28; color:#f3fff8; position:relative; isolation:isolate; overflow:auto }
 .card::before { content:""; position:absolute; inset:0; z-index:-1; background:repeating-conic-gradient(#93e5af16 0 25%,transparent 0 50%) top right / 68px 68px; mask-image:linear-gradient(225deg,#000,transparent 58%) }
 .caption { color:#a9ebbf; text-transform:uppercase; letter-spacing:1.55px; font-size:11px; font-weight:700 }
 .caption:empty,p:empty { display:none }
 h2 { font-size:21px; line-height:1.25; letter-spacing:-.4px; margin:9px 0 0 }
 .card p { font-size:14px; color:#d5e5dc; margin-top:10px }
-.hero { justify-content:flex-start; margin:7px 0 16px; font-size:clamp(30px,12.4vw,48px); letter-spacing:-1px; gap:clamp(5px,3vw,16px); line-height:1.35 }
+.hero { justify-content:flex-start; margin:calc(3px + .4 * var(--space)) 0 calc(6px + var(--space)); font-size:clamp(30px,12.4vw,48px); letter-spacing:-1px; gap:clamp(5px,3vw,16px); line-height:1.35 }
 .hero strong { font-weight:600 }
 .hero span { font-size:.72em; color:#a9ebbf }
 .hero b { font-size:clamp(13px,4.7vw,18px); font-weight:600; color:#182f28; background:#a9ebbf; border-radius:8px; padding:5px 8px; letter-spacing:0; margin-left:auto; overflow-wrap:anywhere }
-.metrics { font-size:13px; color:#c2d7cd; border-top:1px solid #ffffff26; padding-top:14px; flex-wrap:wrap }
+.metrics { font-size:13px; color:#c2d7cd; border-top:1px solid #ffffff26; padding-top:calc(6px + .8 * var(--space)); flex-wrap:wrap }
 .metrics b { color:#fff; font-size:15px; margin-left:3px }
-#variation { height:77px; padding:12px 3px 0; overflow:auto }
+#variation { height:calc(52px + 2.5 * var(--space)); padding:calc(5px + .7 * var(--space)) 3px 0; overflow:auto }
 #variation[hidden] { display:block !important; visibility:hidden }
 #variation .caption { color:var(--faint) }
-#line { margin-top:6px; font:600 16px/1.6 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
-.settings { margin:20px 0 6px; border-block:1px solid var(--line) }
-.row { min-height:56px; padding:8px 0; font-size:14px; font-weight:500 }
+#line { margin-top:calc(2px + .4 * var(--space)); font:600 16px/1.6 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+.settings { margin:calc(3px + 1.7 * var(--space)) 0 0; border-block:1px solid var(--line) }
+.row { min-height:calc(33px + 2.3 * var(--space)); padding:3px 0; font-size:14px; font-weight:500 }
 .limits { margin:0; padding:0 0 4px; min-width:0; border:0; border-bottom:1px solid var(--line) }
-.limits legend { padding:15px 0 10px; font-size:14px; font-weight:600 }
+.limits legend { padding:calc(5px + var(--space)) 0 calc(4px + .6 * var(--space)); font-size:14px; font-weight:600 }
 .modes { display:grid; grid-template-columns:1fr 1fr; background:#e5ebe4; border-radius:11px; padding:4px; gap:4px }
 .modes label { position:relative; cursor:pointer }
 .modes input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer }
-.modes span { text-align:center; display:block; padding:7px 2px; color:var(--faint); font-size:13px; font-weight:600; border-radius:8px }
+.modes span { text-align:center; display:block; padding:calc(4px + .3 * var(--space)) 2px; color:var(--faint); font-size:13px; font-weight:600; border-radius:8px }
 .modes input:checked + span { background:white; color:var(--accent); box-shadow:0 1px 4px #17382721 }
 .modes input:focus-visible + span { outline:2px solid var(--accent) }
-.preset { margin-top:5px }
-select,#limit { background:#fff; border:1px solid #ccd8cd; border-radius:8px; padding:6px 9px; width:48%; min-width:124px; font-variant-numeric:tabular-nums }
-#limitSettings .row { padding-top:0; min-height:44px }
-#limitHelp { margin:0 0 12px; font-size:12px; color:var(--faint) }
+.preset { margin-top:calc(1px + .4 * var(--space)) }
+select,#limit { background:#fff; border:1px solid #ccd8cd; border-radius:8px; padding:calc(4px + .2 * var(--space)) 9px; width:48%; min-width:124px; font-variant-numeric:tabular-nums }
+#limitSettings .row { padding-top:0; min-height:calc(33px + var(--space)) }
+#limitHelp { margin:0 0 calc(3px + var(--space)); font-size:12px; color:var(--faint) }
 #limit[aria-invalid=true] { border-color:#af3918 }
 #limitSettings:has([aria-invalid=true]) #limitHelp { color:#973215 }
 input[type=checkbox] { margin:0; appearance:none; padding:3px; border-radius:18px; width:40px; background:#bbc7be; transition:background .15s }
@@ -76,81 +80,29 @@ input[type=checkbox]::before { content:""; display:block; width:17px; height:17p
 input[type=checkbox]:checked { background:var(--accent) }
 input[type=checkbox]:checked::before { transform:translateX(17px) }
 #single { border-top:1px solid var(--line); font-size:13px }
-#single .note { color:var(--faint); margin:0 0 6px; line-height:1.35 }
-/* Tighten gaps before reducing the space reserved for the move and variation. */
-@media (max-height:920px) {
-  body { padding-block:14px }
-  header { margin-bottom:10px }
-  .run-controls,.status { margin-bottom:6px }
-  #runStatus { margin-top:1px }
-  .settings { margin:10px 0 2px }
-  .row { min-height:48px }
-  .limits legend { padding-block:10px 8px }
-  #single .note { font-size:12px }
-}
-@media (max-height:845px) {
-  body { padding-block:10px 6px }
-  header { margin-bottom:8px }
-  .card { height:176px; padding-block:14px }
-  .hero { margin-block:4px 10px }
-  #variation { height:63px; padding-top:8px }
-  .settings { margin:8px 0 0 }
-  .row { min-height:44px; padding-block:5px }
-  .limits legend { padding-block:8px 6px }
-  #limitHelp { margin-bottom:4px; line-height:1.3 }
-}
-@media (max-height:765px) {
-  body { padding-block:8px 4px }
-  header { margin-bottom:5px }
-  .status,.run-controls { margin-bottom:4px }
-  .card { height:152px; padding-block:10px }
-  .hero { margin-block:3px 7px }
-  .metrics { padding-top:7px }
-  #variation { height:56px; padding-top:6px }
-  #line { margin-top:3px; line-height:1.4 }
-  .settings { margin-top:4px }
-  .row,.run-controls .row,#limitSettings .row { min-height:36px; padding-block:3px }
-  .limits legend { padding-block:6px 4px }
-  .modes span { padding-block:4px }
-  .preset { margin-top:2px }
-  select,#limit { padding-block:4px }
-}
+#single .note { color:var(--faint); margin:0 0 calc(5px + .5 * var(--space)); line-height:1.35 }
+
 @media (max-width:305px) {
   #currentLanguage { display:none }
 }
-.popup .row,.popup #limitSettings .row { min-height:33px; padding-block:3px }
+@media (max-height:780px) {
+  #single .note { font-size:12px }
+}
 .popup .run-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; column-gap:6px }
 .popup .run-controls .row { flex-basis:100% }
-.popup .run-controls,.popup .status { margin-bottom:3px }
 .popup #openPanel { padding:2px 0; font-size:12px }
-.popup #runStatus { margin-top:1px }
-.popup .settings { margin:3px 0 0 }
-.popup .limits legend { padding-block:5px 4px }
-.popup .modes span { padding-block:4px }
-.popup .preset { margin-top:1px }
-.popup #answer { padding:9px 16px; height:133px }
+.popup #answer { height:calc(133px + 3 * var(--space)); padding:calc(9px + var(--space)) 16px }
 .popup .hero { font-size:36px; margin:4px 0 8px }
 .popup .metrics { padding-top:8px }
 .popup .card p { font-size:13px; margin-top:6px }
-.popup #variation { padding-top:5px; height:48px }
+.popup #variation { height:calc(48px + 2 * var(--space)); padding-top:calc(5px + var(--space)) }
 .popup #line { margin-top:2px; font-size:14px }
-.popup #single .note { font-size:12px; margin-bottom:5px }
+.popup #single .note { font-size:12px }
+
 /* Keep the custom value and its help together in short windows. */
 @media (max-height:685px) and (min-width:330px) {
   #limitSettings { display:flex; gap:10px; align-items:center }
   #limitSettings .row { font-size:13px; gap:6px; flex:none }
   #limit { min-width:0; width:68px; padding-inline:5px }
   #limitHelp { margin:0; font-size:11px; line-height:1.25 }
-}
-@media (max-height:650px) {
-  .card { height:141px; padding-block:8px }
-  .hero { line-height:1.2 }
-  .settings { margin-top:3px }
-  #variation { height:51px; padding-top:5px }
-  #line { margin-top:2px }
-}
-@media (max-height:625px) {
-  body:not(.popup) { padding-block:6px 3px }
-  body:not(.popup) .row { min-height:32px }
-  .limits legend { padding-block:4px 3px }
 }

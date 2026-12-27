@@ -2,6 +2,7 @@ import './sites.js';
 import { position, matchBoard } from './chess-core.js';
 import { search, parseLimit } from './engine.js';
 import { languageOf, translate, decimal } from './i18n.js';
+import { fitPanel } from './layout.js';
 
 const $ = id => document.getElementById(id);
 const prefs = localStorage;
@@ -525,5 +526,6 @@ if (runner) {
   sync();
   setInterval(sync,250);
 } else {
+  fitPanel(popup);
   connectView();
 }

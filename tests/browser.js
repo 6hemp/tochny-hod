@@ -27,7 +27,7 @@ try {
     throw Error(expr+'\n'+await panel.evaluate('document.body.innerText')+'\n'+JSON.stringify(errors));
   };
   await wait(panel,'document.querySelector("#duration")?.options.length>0');
-  assert.equal(await panel.evaluate('document.querySelector("footer a#donate").href'),'https://boosty.to/bhemp');
+  assert.equal(await panel.evaluate('document.querySelector("footer a#donate").href'),'https://boosty.to/bhemp/donate');
   assert.equal(await panel.evaluate('document.querySelectorAll("[data-language]").length'),3);
   assert.equal(await panel.evaluate('chrome.runtime.getManifest().action.default_popup'),'panel.html?popup=1');
   const choose = value => panel.evaluate(`document.querySelector("#duration").value="${value}";document.querySelector("#duration").dispatchEvent(new Event("change"))`);

@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
 import {languageOf,translate,decimal,messages} from '../extension/i18n.js';
 import {parseLimit} from '../extension/engine.js';
+import {fitSpacing} from '../extension/layout.js';
 
 const read = file => readFileSync('extension/'+file,'utf8');
 const html = read('panel.html');
@@ -31,12 +32,28 @@ test('Menu flags, panel strings and Chrome metadata exist for every language',()
   }
 });
 
-test('Boosty is a single direct, isolated link at the bottom of the panel',()=>{
+test('Boosty opens the donation page directly from the footer',()=>{
   const links=[...html.matchAll(/<a\s[^>]+>/g)];
   assert.equal(links.length,1);
-  assert.match(links[0][0],/href="https:\/\/boosty\.to\/bhemp"/);
+  assert.match(links[0][0],/href="https:\/\/boosty\.to\/bhemp\/donate"/);
   assert.match(links[0][0],/target="_blank" rel="noopener noreferrer"/);
   assert.ok(links[0].index>html.indexOf('</main>'));
+});
+
+test('Spacing fills the available height up to the roomy layout, including wrapped translations',()=>{
+  for (const [height,maximum,base,slope] of [[599,3,548,23],[764,10,600,26]]) {
+    let previous=maximum;
+    for (const extra of [0,16,34,48]) {
+      const measure=space=>base+extra+slope*space;
+      const fitted=fitSpacing(height,maximum,measure);
+      assert.ok(fitted>0 && fitted<=previous);
+      assert.ok(measure(fitted)<=height);
+      assert.ok(height-measure(fitted)<1.1);
+      previous=fitted;
+    }
+  }
+  assert.equal(fitSpacing(950,10,s=>600+26*s),10);
+  assert.equal(fitSpacing(470,3,s=>548+23*s),0);
 });
 
 const noop=()=>{};
@@ -54,7 +71,7 @@ function view(prefs,search) {
   const labels=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(([,key])=>Object.assign(el('label-'+key),{dataset:{i18n:key}}));
   const port={onMessage:{addListener:noop},onDisconnect:{addListener:noop},postMessage:noop};
   const ctx=createContext({
-    localStorage:prefs,location:{search},URLSearchParams,languageOf,translate,decimal,parseLimit,
+    localStorage:prefs,location:{search},URLSearchParams,languageOf,translate,decimal,parseLimit,fitPanel:noop,
     window:{addEventListener:(name,fn)=>events[name]=fn},
     document:{body:el('body'),documentElement:{},getElementById:el,createElement:()=>el(++nextId),
       querySelectorAll:selector=>selector==='[data-language]'?buttons:selector==='[data-i18n]'?labels:[]},
