@@ -33,7 +33,7 @@ export const messages = {
   timeInvalid: ["Введите от 0,01 до 120 с, до трёх знаков после запятой.","Enter 0.01 to 120 s with up to 3 decimal places.","Saisissez de 0,01 à 120 s, avec 3 décimales au maximum."],
   hintsOnly: ["Для этой позиции доступны только подсказки.","Only hints are available in this position.","Seuls les conseils sont disponibles dans cette position."],
   waitCtrl: ["Сейчас ход соперника. Ctrl сработает в ваш ход.","Your opponent is moving. Use Ctrl on your turn.","C’est à l’adversaire de jouer. Utilisez Ctrl à votre tour."],
-  ctrlHelp: ["Нажмите Ctrl для одного хода. Удерживайте для серии.","Press Ctrl for one move. Hold for a series.","Appuyez sur Ctrl pour jouer un coup. Maintenez la touche pour enchaîner."],
+  ctrlHelp: ["Ctrl для одного хода. Удерживайте для серии.","Press Ctrl for one move. Hold for a series.","Ctrl pour un coup. Maintenez Ctrl pour enchaîner."],
   debuggerOff: ["Chrome отключил отладчик. Ввод остановлен.","Chrome disconnected the debugger. Moves stopped.","Chrome a déconnecté le débogueur. Saisie interrompue."],
   inputFailed: ["Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.","Could not enable moves. Close DevTools and turn Ctrl back on.","Impossible d’activer les coups. Fermez DevTools et réactivez Ctrl."],
   waiting: ["Ожидание","Waiting","En attente"],

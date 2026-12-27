@@ -20,13 +20,13 @@ small { color:var(--faint); font-size:11px; font-weight:500; letter-spacing:.25p
 .language-list button:hover { background:#f0f4ee }
 .language-list [aria-pressed=true] { background:#e4f2e9; color:var(--accent) }
 .language-list [aria-pressed=true]::after { content:'✓'; margin-left:auto }
-footer { text-align:center; padding-top:4px }
-#donate { display:inline-flex; align-items:center; gap:6px; color:var(--faint); font-size:12px; padding:5px }
+footer { display:flex; justify-content:center }
+#donate { display:inline-flex; align-items:center; gap:6px; color:var(--faint); font-size:12px; padding:3px 5px }
 #donate:hover,#donate:focus-visible { color:var(--accent) }
 button,input,select { color:inherit; font:inherit }
 button,select,input[type="checkbox"] { cursor:pointer }
-.popup { width:350px; padding:12px 18px 8px }
-.popup header { margin-bottom:8px }
+.popup { width:364px; padding:9px 18px 4px }
+.popup header { margin-bottom:4px }
 .run-controls { margin-bottom:9px }
 .run-controls .row { min-height:40px }
 #runStatus { color:var(--faint); font-size:12px; margin-top:4px }
@@ -76,32 +76,81 @@ input[type=checkbox]::before { content:""; display:block; width:17px; height:17p
 input[type=checkbox]:checked { background:var(--accent) }
 input[type=checkbox]:checked::before { transform:translateX(17px) }
 #single { border-top:1px solid var(--line); font-size:13px }
-#single .note { color:var(--faint); margin:0 0 10px }
-@media (max-height:780px) {
+#single .note { color:var(--faint); margin:0 0 6px; line-height:1.35 }
+/* Tighten gaps before reducing the space reserved for the move and variation. */
+@media (max-height:920px) {
   body { padding-block:14px }
-  header { margin-bottom:12px }
-  .card { height:180px; padding-block:15px }
-  .hero { margin-block:4px 10px }
-  #variation { height:69px }
-  .settings { margin-top:12px }
+  header { margin-bottom:10px }
+  .run-controls,.status { margin-bottom:6px }
+  #runStatus { margin-top:1px }
+  .settings { margin:10px 0 2px }
   .row { min-height:48px }
   .limits legend { padding-block:10px 8px }
+  #single .note { font-size:12px }
+}
+@media (max-height:845px) {
+  body { padding-block:10px 6px }
+  header { margin-bottom:8px }
+  .card { height:176px; padding-block:14px }
+  .hero { margin-block:4px 10px }
+  #variation { height:63px; padding-top:8px }
+  .settings { margin:8px 0 0 }
+  .row { min-height:44px; padding-block:5px }
+  .limits legend { padding-block:8px 6px }
+  #limitHelp { margin-bottom:4px; line-height:1.3 }
+}
+@media (max-height:765px) {
+  body { padding-block:8px 4px }
+  header { margin-bottom:5px }
+  .status,.run-controls { margin-bottom:4px }
+  .card { height:152px; padding-block:10px }
+  .hero { margin-block:3px 7px }
+  .metrics { padding-top:7px }
+  #variation { height:56px; padding-top:6px }
+  #line { margin-top:3px; line-height:1.4 }
+  .settings { margin-top:4px }
+  .row,.run-controls .row,#limitSettings .row { min-height:36px; padding-block:3px }
+  .limits legend { padding-block:6px 4px }
+  .modes span { padding-block:4px }
+  .preset { margin-top:2px }
+  select,#limit { padding-block:4px }
 }
 @media (max-width:305px) {
   #currentLanguage { display:none }
 }
-.popup .row { min-height:36px; padding-block:4px }
-.popup .run-controls,.popup .status { margin-bottom:4px }
-.popup #openPanel { padding:2px 0; font-size:13px }
+.popup .row,.popup #limitSettings .row { min-height:33px; padding-block:3px }
+.popup .run-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; column-gap:6px }
+.popup .run-controls .row { flex-basis:100% }
+.popup .run-controls,.popup .status { margin-bottom:3px }
+.popup #openPanel { padding:2px 0; font-size:12px }
 .popup #runStatus { margin-top:1px }
-.popup .settings { margin:6px 0 0 }
-.popup .limits legend { padding-block:7px 5px }
-.popup .modes span { padding-block:5px }
+.popup .settings { margin:3px 0 0 }
+.popup .limits legend { padding-block:5px 4px }
+.popup .modes span { padding-block:4px }
 .popup .preset { margin-top:1px }
-.popup #answer { padding:11px 16px; height:139px }
+.popup #answer { padding:9px 16px; height:133px }
 .popup .hero { font-size:36px; margin:4px 0 8px }
 .popup .metrics { padding-top:8px }
 .popup .card p { font-size:13px; margin-top:6px }
-.popup #variation { padding-top:6px; height:50px }
+.popup #variation { padding-top:5px; height:48px }
 .popup #line { margin-top:2px; font-size:14px }
-.popup #single .note { font-size:12px; margin-bottom:6px }
+.popup #single .note { font-size:12px; margin-bottom:5px }
+/* Keep the custom value and its help together in short windows. */
+@media (max-height:685px) and (min-width:330px) {
+  #limitSettings { display:flex; gap:10px; align-items:center }
+  #limitSettings .row { font-size:13px; gap:6px; flex:none }
+  #limit { min-width:0; width:68px; padding-inline:5px }
+  #limitHelp { margin:0; font-size:11px; line-height:1.25 }
+}
+@media (max-height:650px) {
+  .card { height:141px; padding-block:8px }
+  .hero { line-height:1.2 }
+  .settings { margin-top:3px }
+  #variation { height:51px; padding-top:5px }
+  #line { margin-top:2px }
+}
+@media (max-height:625px) {
+  body:not(.popup) { padding-block:6px 3px }
+  body:not(.popup) .row { min-height:32px }
+  .limits legend { padding-block:4px 3px }
+}
