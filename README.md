@@ -4,24 +4,24 @@
 
 ## Русский
 
-**Версия 2.1.2** · Google Chrome 116 или новее для компьютера
+**Версия 2.2.0** · Google Chrome 116 или новее для компьютера
 
 «Точный ход» помогает разбирать шахматные позиции на Lichess и Chess.com. Движок Stockfish 19 Lite работает на вашем компьютере. Зелёная стрелка показывает рекомендуемый ход, а в панели видны оценка позиции, глубина поиска и возможное продолжение.
 
-**Что изменилось в 2.1.2**
+**Что изменилось в 2.2.0**
 
-Расстояние между элементами подстраивается под высоту окна. Ссылка поддержки ведёт прямо на страницу пожертвований Boosty.
+Расширение распознаёт задачи, студии и доски анализа Lichess. Оно выбирает самую большую видимую доску, пропускает миниатюры и учитывает очередь хода независимо от поворота доски.
 
 ### Установка в Google Chrome
 
 Движок уже входит в комплект. Для установки достаточно Chrome и распакованного архива. Git, Node.js и токен Lichess не нужны.
 
-1. Откройте [репозиторий на GitHub](https://github.com/6hemp/tochny-hod) и нажмите **Code → Download ZIP**. Чтобы скачать именно версию 2.1.2, откройте **Commits**, выберите коммит с пометкой `v2.1.2` и нажмите **Browse files → Code → Download ZIP**.
+1. Откройте [репозиторий на GitHub](https://github.com/6hemp/tochny-hod) и нажмите **Code → Download ZIP**. Чтобы скачать именно версию 2.2.0, откройте **Commits**, выберите коммит с пометкой `v2.2.0` и нажмите **Browse files → Code → Download ZIP**.
 2. Распакуйте ZIP в постоянную папку, например в «Документы». В Windows нажмите на архив правой кнопкой мыши и выберите **Извлечь всё**. В macOS дважды щёлкните по архиву. В Linux воспользуйтесь архиватором.
 3. Откройте распакованный проект. Найдите папку **`extension`** и убедитесь, что прямо внутри неё лежит файл `manifest.json`. Для архива ветки `main` типичный путь — `tochny-hod-main/extension/manifest.json`.
 4. Вставьте `chrome://extensions/` в адресную строку Chrome и нажмите **Enter**.
 5. В правом верхнем углу включите **Режим разработчика**. Слева вверху нажмите **Загрузить распакованное расширение**.
-6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией **2.1.2**.
+6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией **2.2.0**.
 7. Нажмите значок пазла рядом с адресной строкой и закрепите расширение кнопкой с булавкой. На панели инструментов появится ладья. Оставьте папку на диске, чтобы Chrome мог загружать из неё файлы.
 
 ### Как пользоваться
@@ -35,7 +35,7 @@
 
 **Язык.** Нажмите на флаг в мини-окне или боковой панели и выберите русский, английский или французский. Выбор сохраняется и действует в обоих окнах.
 
-На Lichess можно [сыграть со встроенным компьютером](https://lichess.org/setup/ai) по стандартным правилам. Нажмите на ход в списке, чтобы разобрать более раннюю позицию. Вернитесь к последнему ходу, чтобы продолжить партию.
+На Lichess доступны [задачи](https://lichess.org/training), студии и анализ за оба цвета. На странице с несколькими досками выбирается самая крупная видимая доска без миниатюр. В редакторе доступны только подсказки.
 
 На Chess.com расширение ищет доску на открытой странице и показывает ход той стороны, чья очередь ходить. В партии стрелка может показывать ответ соперника.
 
@@ -84,24 +84,24 @@
 
 ## English
 
-**Precise Move 2.1.2** · Google Chrome 116 or later for desktop
+**Precise Move 2.2.0** · Google Chrome 116 or later for desktop
 
 Precise Move helps you study chess positions on Lichess and Chess.com. Stockfish 19 Lite runs on your computer. A green arrow shows the recommended move. The panel displays an evaluation, search depth, and a possible continuation.
 
-**What changed in 2.1.2**
+**What changed in 2.2.0**
 
-Spacing adapts to the available height. The support link now opens the Boosty donation page directly.
+Tochny Hod recognizes Lichess puzzles, studies, and analysis boards. It selects the largest visible board, skips thumbnails, and follows the side to move even when the board is flipped.
 
 ### Install in Google Chrome
 
 The ZIP includes the engine. You can install the extension without Git, Node.js, or a Lichess token.
 
-1. Open the [GitHub repository](https://github.com/6hemp/tochny-hod) and choose **Code → Download ZIP**. For version 2.1.2 specifically, open **Commits**, select the commit labeled `v2.1.2` and choose **Browse files → Code → Download ZIP**.
+1. Open the [GitHub repository](https://github.com/6hemp/tochny-hod) and choose **Code → Download ZIP**. For version 2.2.0 specifically, open **Commits**, select the commit labeled `v2.2.0` and choose **Browse files → Code → Download ZIP**.
 2. Extract the ZIP to a permanent location such as Documents. On Windows, right-click the ZIP and choose **Extract All**. On macOS, double-click the ZIP. On Linux, use your archive manager.
 3. Find the **`extension`** folder in the extracted project. Check that you can see `manifest.json` directly inside it. A download from `main` normally gives you `tochny-hod-main/extension/manifest.json`.
 4. Paste `chrome://extensions/` into Chrome’s address bar and press **Enter**.
 5. Turn on **Developer mode** at the top right. Click **Load unpacked** at the top left.
-6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version **2.1.2** and is enabled. The name on the card follows Chrome’s language.
+6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version **2.2.0** and is enabled. The name on the card follows Chrome’s language.
 7. Click the puzzle-piece icon beside the address bar and pin the extension. Look for the rook icon in the toolbar. Keep the extracted folder in place so Chrome can load it.
 
 ### Try your first position
@@ -113,7 +113,7 @@ The ZIP includes the engine. You can install the extension without Git, Node.js,
 
 Use **Open side panel** to keep the results visible. Turn on **Run in background** to keep the arrow after closing both views. After restarting Chrome, open the extension once to restart background analysis. Click **Pause** to suspend calculation.
 
-To [practice against the built-in Lichess computer](https://lichess.org/setup/ai), choose standard chess. Click a move in the list to review a position. Return to the latest move to continue the game.
+On Lichess, you can also open [puzzles](https://lichess.org/training) and studies. The extension selects the largest visible board, skips thumbnails, and analyzes both colors. The board editor supports hints only.
 
 On Chess.com, the extension looks for a board on the active page. It can show the best reply for either side, including your opponent.
 
@@ -160,24 +160,24 @@ Developers can run `npm test` from the repository root. [Engine credits and sour
 
 ## Français
 
-**Coup précis 2.1.2** · Google Chrome 116 ou version ultérieure sur ordinateur
+**Coup précis 2.2.0** · Google Chrome 116 ou version ultérieure sur ordinateur
 
 Coup précis vous aide à étudier des positions sur Lichess et Chess.com. Stockfish 19 Lite fonctionne sur votre ordinateur. Une flèche verte indique le coup recommandé. Le panneau affiche l’évaluation, la profondeur de calcul et une suite possible.
 
-**Nouveautés de la version 2.1.2**
+**Nouveautés de la version 2.2.0**
 
-L’espacement s’adapte à la hauteur disponible. Le lien de soutien mène directement à la page de dons Boosty.
+L’extension reconnaît les exercices, les études et les échiquiers d’analyse sur Lichess. Elle sélectionne le plus grand échiquier visible, ignore les miniatures et identifie le camp au trait même si l’échiquier est retourné.
 
 ### Installation dans Google Chrome
 
 Le moteur est inclus dans l’archive. Vous pouvez installer l’extension sans Git, Node.js ni jeton Lichess.
 
-1. Ouvrez le [dépôt GitHub](https://github.com/6hemp/tochny-hod) et choisissez **Code → Download ZIP**. Pour obtenir précisément la version 2.1.2, ouvrez **Commits**, sélectionnez le commit `v2.1.2` et choisissez **Browse files → Code → Download ZIP**.
+1. Ouvrez le [dépôt GitHub](https://github.com/6hemp/tochny-hod) et choisissez **Code → Download ZIP**. Pour obtenir précisément la version 2.2.0, ouvrez **Commits**, sélectionnez le commit `v2.2.0` et choisissez **Browse files → Code → Download ZIP**.
 2. Extrayez le ZIP dans un emplacement permanent, par exemple dans Documents. Sous Windows, faites un clic droit sur le ZIP et choisissez **Extraire tout**. Sous macOS, double-cliquez sur le fichier. Sous Linux, utilisez votre gestionnaire d’archives.
 3. Repérez le dossier **`extension`** dans le projet extrait. Il doit contenir directement le fichier `manifest.json`. Pour la branche `main`, le chemin habituel est `tochny-hod-main/extension/manifest.json`.
 4. Collez `chrome://extensions/` dans la barre d’adresse de Chrome et appuyez sur **Entrée**.
 5. Activez le **Mode développeur** en haut à droite. Cliquez sur **Charger l’extension non empaquetée** en haut à gauche.
-6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version **2.1.2** et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
+6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version **2.2.0** et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
 7. Cliquez sur la pièce de puzzle à côté de la barre d’adresse et épinglez l’extension. Une tour apparaît dans la barre d’outils. Conservez le dossier extrait à cet emplacement pour que Chrome puisse charger les fichiers.
 
 ### Première analyse
@@ -189,7 +189,7 @@ Le moteur est inclus dans l’archive. Vous pouvez installer l’extension sans 
 
 Cliquez sur **Ouvrir le panneau latéral** pour garder les résultats à l’écran. Activez **Mode arrière-plan** pour conserver la flèche après la fermeture des deux fenêtres. Après un redémarrage de Chrome, ouvrez une fois l’extension pour relancer le calcul en arrière-plan. Cliquez sur **Pause** pour le suspendre.
 
-Pour [jouer contre l’ordinateur de Lichess](https://lichess.org/setup/ai), choisissez les échecs classiques. Cliquez sur un coup dans la liste pour revoir la position. Revenez au dernier coup pour poursuivre la partie.
+Sur Lichess, vous pouvez également ouvrir des [exercices](https://lichess.org/training) et des études. L’extension sélectionne le plus grand échiquier visible, ignore les miniatures et analyse les deux camps. Dans l’éditeur, seuls les conseils sont disponibles.
 
 Sur Chess.com, l’extension recherche un échiquier sur la page active. Elle peut suggérer un coup pour chaque camp, y compris pour l’adversaire.
 

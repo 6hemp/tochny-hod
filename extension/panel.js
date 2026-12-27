@@ -271,7 +271,7 @@ function analyse(state, refreshing = false) {
   if (state.kind === 'hidden') return message('inactive');
   if (state.kind === 'missing') return message('noBoard', 'waitBoard');
   const live = state.kind === 'game';
-  const context = state.reviewing ? 'review' : live ? 'game' : 'analysis';
+  const context = state.puzzle ? 'puzzle' : state.reviewing ? 'review' : live ? 'game' : 'analysis';
   let game;
   if (live || (state.kind === 'analysis' && 'pieces' in state)) {
     if (previousId !== state.id) previous = undefined;
@@ -324,13 +324,17 @@ async function sync() {
   try {
     const tab = await activeTab();
     if (round !== generation) return;
-    if (currentTab !== tab?.id || currentUrl !== tab?.url) {
+    const page = chessPage(tab?.url);
+    // Lichess can update the move number in the hash on every analysis move.
+    // Keep a held key on this board, but still check the full URL before clicks.
+    const boardUrl = page?.site === 'lichess' && page.mode === 'analysis' ? tab.url.split('#')[0] : tab?.url;
+    if (currentTab !== tab?.id || currentUrl !== boardUrl) {
       cancel();
       lastState = previous = previousId = undefined;
       currentTab = tab?.id;
-      currentUrl = tab?.url;
+      currentUrl = boardUrl;
     }
-    if (!chessPage(tab?.url)) {
+    if (!page) {
       if (currentKey !== 'outside') {
         cancel();
         currentKey = 'outside';

@@ -74,11 +74,24 @@ function readChessBoard(url) {
   };
 }
 
+// Read the current analysis node even when the FEN/PGN panel is closed.
+function readLichessBoard(url) {
+  if (location.href !== url) return null;
+  const analysis = globalThis.site?.analysis ?? globalThis.lichess?.analysis;
+  const fen = analysis?.node?.fen;
+  const variant = analysis?.data?.game?.variant?.key;
+  return {
+    fen:typeof fen === 'string' && fen.length <= 120 ? fen : null,
+    variant:typeof variant === 'string' && variant.length < 32 ? variant : null
+  };
+}
+
 async function sendBoard(tab, page, data) {
   let metadata;
-  if (page.site === 'chesscom' && ['position','prepare','destination'].includes(data.type)) {
+  if (['position','prepare','destination'].includes(data.type)) {
     const [frame] = await chrome.scripting.executeScript({
-      target:{tabId:tab.id},world:'MAIN',func:readChessBoard,args:[tab.url]
+      target:{tabId:tab.id},world:'MAIN',
+      func:page.site === 'lichess' ? readLichessBoard : readChessBoard,args:[tab.url]
     });
     metadata = frame?.result;
   }

@@ -1,6 +1,6 @@
 // Board-specific state and selectors for Lichess (Chessground).
 globalThis.tochnyAdapter = (() => {
-  let id, board, cachedInit, cachedGame;
+  let id, board, cachedInit, cachedGame, boardNumber = 0;
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   // The page can contain private player IDs. Only read the board, side and moves.
   function localGame() {
@@ -68,19 +68,25 @@ globalThis.tochnyAdapter = (() => {
     return {ply, reviewing:!!reviewing, moves:offset ? [] : moves.slice(0,ply)};
   }
 
+  function cellIndex(box, rect, flipped) {
+    const x = (box.left - rect.left) * 8 / rect.width;
+    const y = (box.top - rect.top) * 8 / rect.height;
+    if ([x,y].some(n => n < -.1 || n > 7.1 || Math.abs(n - Math.round(n)) > .1)) return -1;
+    const index = Math.round(x) + 8 * Math.round(y);
+    return flipped ? 63 - index : index;
+  }
+
   function placement(board, flipped) {
     const rect = board.getBoundingClientRect();
+    const nodes = board.querySelectorAll('piece:not(.ghost):not(.fading)');
+    if (!nodes.length) return undefined;
     if (!rect.width || !rect.height) return null;
     const squares = Array(64).fill('1');
-    for (const piece of board.querySelectorAll('piece:not(.ghost):not(.fading)')) {
+    for (const piece of nodes) {
       const role = Object.keys(roles).find(key => piece.classList.contains(key));
       const box = piece.getBoundingClientRect();
       if (!role || !box.width || piece.matches('.dragging,.anim')) return null;
-      const x = (box.left - rect.left) * 8 / rect.width;
-      const y = (box.top - rect.top) * 8 / rect.height;
-      if ([x,y].some(n => n < -.1 || n > 7.1 || Math.abs(n - Math.round(n)) > .1)) return null;
-      const index = Math.round(x) + 8 * Math.round(y);
-      const i = flipped ? 63 - index : index;
+      const i = cellIndex(box,rect,flipped);
       if (squares[i] !== '1') return null;
       squares[i] = piece.classList.contains('white') ? roles[role].toUpperCase() : roles[role];
     }
@@ -88,20 +94,91 @@ globalThis.tochnyAdapter = (() => {
     return squares.join('').match(/.{8}/g).join('/').replace(/1+/g, run => run.length);
   }
 
-  function snapshot() {
+  function findBoard() {
+    let best, area = 0;
+    for (const el of document.querySelectorAll('cg-board')) {
+      if (el.closest('.mini-game, .mini-board, .mini-board--init, .cg-wrap.mini')) continue;
+      const rect = el.getBoundingClientRect();
+      const size = rect.width * rect.height;
+      if (size > area && getComputedStyle(el).visibility !== 'hidden') {
+        best = el;
+        area = size;
+      }
+    }
+    return best;
+  }
+
+  function lastMoveTurn(pieces, flipped) {
+    const cells = pieces.replaceAll('/','').replace(/[1-8]/g,n=>'1'.repeat(Number(n)));
+    const rect = board.getBoundingClientRect();
+    for (const square of board.querySelectorAll('square.last-move')) {
+      const piece = cells[cellIndex(square.getBoundingClientRect(),rect,flipped)];
+      if (piece && piece !== '1') return piece === piece.toUpperCase() ? 'b' : 'w';
+    }
+  }
+
+  // Only the moves leading to the task are needed. Never use the puzzle solution.
+  let puzzleInit, puzzleMoves;
+  function puzzleHistory() {
+    const el = document.getElementById('page-init-data');
+    if (el === puzzleInit) return puzzleMoves;
+    puzzleInit = el;
+    puzzleMoves = undefined;
+    try {
+      const init = JSON.parse(el?.textContent || 'null');
+      const pgn = (init?.data ?? init)?.game?.pgn;
+      if (typeof pgn === 'string' && pgn.length < 8192) {
+        puzzleMoves = pgn.replace(/\d+\.+/g,' ').trim().split(/\s+/).filter(Boolean);
+      }
+    } catch { /* The piece layout and turn marker are sufficient for a fallback. */ }
+    return puzzleMoves;
+  }
+
+  function analysisState(page,root,flipped,metadata) {
+    const puzzle = page.mode === 'puzzle' || !!board.closest('.puzzle__board, main.puzzle');
+    const editor = !!board.closest('main.editor, .board-editor') || /^lichess\/editor(?:\/|$)/.test(page.id);
+    const variant = metadata?.variant;
+    if (variant && !['standard','fromPosition'].includes(variant)) return {kind:'variant'};
+    const pieces = placement(board,flipped);
+    const freeMoves = !editor;
+    const base = {id:page.id+'#'+boardNumber, kind:'analysis',flipped,freeMoves,puzzle};
+    if (pieces === null) return {...base,pieces:null};
+    const valid = value => typeof value === 'string' && value.length <= 120 &&
+      /^[prnbqkPRNBQK1-8/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36])(?: \d{1,4} [1-9]\d{0,4})?$/.test(value);
+    const fields = document.querySelectorAll('.analyse__underboard input, .analyse__fen input, .editor__underboard input, input.copyable, input[aria-label="FEN"], input[name="fen"], textarea[name="fen"]');
+    let urlFen;
+    try {
+      const path = page.id.match(/^lichess\/(?:analysis|editor)\/(?:standard\/)?(.+)$/)?.[1];
+      if (path) urlFen = decodeURIComponent(path).replaceAll('_',' ');
+    } catch { /* Ignore malformed custom-position URLs. */ }
+    const fen = [metadata?.fen,board.closest('[data-fen]')?.dataset.fen,...Array.from(fields,el=>el.value.trim()),urlFen]
+      .find(value=>valid(value) && (!pieces || value.startsWith(pieces+' ')));
+    if (!pieces) return {...base,fen,freeMoves:false};
+    if (valid(metadata?.fen) && !fen) return {...base,pieces:null};
+    if (fen) return {...base,pieces,fen};
+
+    const marker = root.querySelector('.puzzle__feedback .king, .puzzle__feedback .no-square piece');
+    const pov = marker?.classList.contains('black') ? 'b' : marker?.classList.contains('white') ? 'w' : undefined;
+    const active = root.querySelector('.areplay .active, .analyse__moves .active, .puzzle__moves .active');
+    const turn = lastMoveTurn(pieces,flipped) ||
+      (active?.matches('.white') ? 'b' : active?.matches('.black') ? 'w' : undefined) ||
+      pov || (puzzle ? (flipped ? 'b' : 'w') : undefined);
+    return {...base,pieces,turn,initialMoves:puzzle ? puzzleHistory() : undefined};
+  }
+
+  function snapshot(metadata) {
     if (document.hidden) return { kind: 'hidden' };
     const page = chessPage(location.href);
     if (page?.site !== 'lichess') return {kind:'missing'};
-    const analysis = page.mode === 'analysis';
     id = page.id;
-    const root = document.querySelector(analysis ? '.analyse, .analyse__board' : '.round__app, main.round, main[class*="round--"]') || document.querySelector('main');
-    board = root?.querySelector('.main-board cg-board, .analyse__board cg-board') || root?.querySelector('cg-board');
+    const current = findBoard();
+    if (current !== board) boardNumber++;
+    board = current;
     if (!board) return { kind: 'missing' };
+    const root = board.closest('main, .round__app') || document.querySelector('main') || document;
     const flipped = !!board.closest('.orientation-black');
-    if (analysis) {
-      const fen = Array.from(document.querySelectorAll('.analyse__underboard input, .analyse__fen input, input.copyable, input[aria-label="FEN"]'))
-        .map(el => el.value.trim()).find(v => /^[prnbqkPRNBQK1-8/]+ [wb] /.test(v));
-      return { kind: 'analysis', fen, flipped };
+    if (page.mode !== 'game' || board.closest('.analyse, .analyse__board, .puzzle__board') || metadata?.fen) {
+      return analysisState(page,root,flipped,metadata);
     }
     const local = localGame();
     if (local?.variant && !['standard','fromPosition'].includes(local.variant)) return {kind:'variant'};

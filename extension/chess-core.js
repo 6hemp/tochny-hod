@@ -68,6 +68,7 @@ export function matchBoard(state, previous) {
     }
   }
   const turn = ply != null ? (ply % 2 ? 'b' : 'w') :
+    ['w','b'].includes(state.turn) ? state.turn :
     state.yourTurn === true ? state.color : state.yourTurn === false ? (state.color === 'w' ? 'b' : 'w') : undefined;
   if (!turn || ply === 0) return null;
   // Without a score sheet or exact FEN, castling and en passant cannot be

@@ -4,6 +4,7 @@
   globalThis.tochnyHod = chrome.runtime.id;
   const adapter = globalThis.tochnyAdapter;
   const chessCom = chessPage(location.href)?.site === 'chesscom';
+  let flexibleInput = chessCom;
   let board, overlay, expiry, lease, metadata;
   function snapshot() {
     const state = adapter.snapshot(metadata);
@@ -14,7 +15,7 @@
   let retryAfter = 0;
   let notice = '';
   const holdDelay = 300;
-  const stamp = state => [state.id,state.ply,state.pieces,chessCom ? state.fen : ''].join(':');
+  const stamp = state => [state.id,state.ply,state.pieces,chessCom || state.freeMoves ? state.fen || state.turn : ''].join(':');
   const acceptsInput = state => state.freeMoves || (state.kind === 'game' && !state.reviewing);
   const release = () => { heldSince = pressedPosition = undefined; };
   const cancel = () => { release(); queuedPosition = pending = undefined; };
@@ -68,7 +69,7 @@
     notice = 'waitUpdate';
     setTimeout(() => {
       if (consumed === played && retryAfter === deadline) {
-        notice = chessCom ? 'retryMove' :
+        notice = flexibleInput ? 'retryMove' :
           'confirmMove';
       }
     },1500);
@@ -84,7 +85,7 @@
     const state = snapshot();
     if (!available(state)) return;
     // A missed click may be retried only by a fresh key press, never by a hold.
-    if (chessCom && consumed === stamp(state) && !pending && performance.now() >= retryAfter) {
+    if (flexibleInput && consumed === stamp(state) && !pending && performance.now() >= retryAfter) {
       consumed = undefined;
       notice = '';
     }
@@ -99,7 +100,7 @@
     release();
     // The first poll or debugger attachment can take longer than holdDelay.
     // Preserve the first request on release until a click pair has been sent.
-    if (!position || (!short && !chessCom) || !plain(e)) return;
+    if (!position || (!short && !flexibleInput) || !plain(e)) return;
     const state = snapshot();
     if (stamp(state) === position && consumed !== position && available(state)) queuedPosition = position;
   },true);
@@ -170,7 +171,7 @@
       // Releasing Ctrl between clicks stops the series after this move.
       // A manual click, Esc, loss of focus or navigation still cancels the job.
       if (!job || job.key !== message.key || job.clicks !== 1 || !usable() ||
-          (!chessCom && !requested(state)) || JSON.stringify(state) !== job.key) return reply(false);
+          (!flexibleInput && !requested(state)) || JSON.stringify(state) !== job.key) return reply(false);
       return reply(aim(job,point(job.uci.slice(2),state.flipped),board));
     }
     if (message.type === 'promotion') {
@@ -189,6 +190,7 @@
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
+    flexibleInput = chessCom || !!state.freeMoves;
     if (state.pieces && stamp(state) !== queuedPosition) queuedPosition = undefined;
     displayedKey = key;
     if (acceptsInput(state) && state.pieces && stamp(state) !== consumed) {
@@ -204,7 +206,7 @@
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    const selection = chessCom && onGame(state) && adapter.busy();
+    const selection = flexibleInput && onGame(state) && adapter.busy();
     reply({state, key, notice:selection ? 'deselect' : notice, holding:heldSince != null,
       queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });

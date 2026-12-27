@@ -54,7 +54,7 @@ try {
   await site.send('Runtime.enable');
   await site.send('Emulation.setDeviceMetricsOverride',{width:900,height:800,deviceScaleFactor:1,mobile:false});
   await site.send('Fetch.enable',{patterns:[{urlPattern:'https://lichess.org/*'}]});
-  fixture = '<main class="analyse"><div class="analyse__board"><cg-board></cg-board></div><div class="analyse__underboard"><input value="7k/5Q2/6K1/8/8/8/8/8 w - - 0 1"></div></main>';
+  fixture = '<main class="analyse"><div class="analyse__board"><cg-board style="display:block;width:400px;height:400px"></cg-board></div><div class="analyse__underboard"><input value="7k/5Q2/6K1/8/8/8/8/8 w - - 0 1"></div></main>';
   await site.go('https://lichess.org/analysis');
   await wait(panel,'document.querySelector("#san").textContent.endsWith("#")');
   await wait(site,'!!document.querySelector("svg[data-key]")');

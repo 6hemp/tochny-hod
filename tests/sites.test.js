@@ -18,7 +18,11 @@ const hook = {addListener:noop};
 test('Every Chess.com route permits board input independently of opponent type',()=>{
   assert.equal(chessPage(lichess).id,'TestAi42');
   assert.equal(chessPage('https://lichess.org/analysis/standard').mode,'analysis');
-  assert.ok(!chessPage('https://lichess.org/analysis/standard').input);
+  assert.ok(chessPage('https://lichess.org/analysis/standard').input);
+  assert.equal(chessPage('https://lichess.org/training').mode,'puzzle');
+  assert.equal(chessPage('https://lichess.org/training/mateIn2/abc12').mode,'puzzle');
+  assert.equal(chessPage('https://lichess.org/study/abc12345').mode,'analysis');
+  assert.equal(chessPage('https://lichess.org/practice').mode,'analysis');
   assert.ok(chessPage(lichess).input);
   for (const url of [bots,bots+'?color=black','https://chess.com/ru/play/bots','https://www.chess.com/game/computer/123']) {
     assert.equal(chessPage(url).site,'chesscom');
@@ -60,10 +64,10 @@ function fixture(url=bots) {
     window:{getSelection:()=>null,addEventListener:(n,fn)=>events[n]=fn},
     chrome:{runtime:{id:'test',onMessage:{addListener:fn=>listener=fn}}}
   });
-  for (const name of ['sites','chesscom','board']) runInContext(source(name),ctx);
+  for (const name of ['sites',chessPage(url).site,'board']) runInContext(source(name),ctx);
   function message(type='position',fields={}) {
     let result;
-    listener({type,enabled:true,metadata:{fen:board.fen,color:board.playingAs},...fields},
+    listener({type,enabled:true,metadata:board.meta ?? {fen:board.fen,color:board.playingAs},...fields},
       {id:'test'},value=>result=value);
     return result;
   }
@@ -377,6 +381,12 @@ test('Worker picks only the active site, reads displayed FEN, and rejects stale 
   await command('attach',{url:study});
   await command('mouse',{...mouse,url:study});
   active={id:7,url:'https://lichess.org/analysis'};
+  ctx.location.href=active.url;
+  ctx.site={analysis:{node:{fen:position().fen()}}};
+  const analysis=await command('board',{url:active.url,data:{type:'position'}});
+  assert.equal(analysis.metadata.fen,position().fen());
+  await command('attach',{url:active.url});
+  active={id:7,url:'https://other.invalid/'};
   await assert.rejects(command('attach',{url:active.url}));
   active={id:7,url:lichess};
   await command('inject',{url:lichess});
@@ -385,27 +395,143 @@ test('Worker picks only the active site, reads displayed FEN, and rejects stale 
   await assert.rejects(command('mouse',mouse));
   assert.equal(clicked,2);
 });
-test('The Lichess adapter still reads Chessground and its analysis board',()=>{
-  const game=replay(['e4','c5']);
+function lichessFixture(url) {
+  const page=fixture(url);
+  const {ctx,board}=page;
   const roles={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'};
-  const pieces=game.board().flat().filter(Boolean).map(({color,type,square})=>({
-    classList:classes(color==='w'?'white':'black',roles[type]),matches:()=>false,
-    getBoundingClientRect:()=>({width:50,top:(8-Number(square[1]))*50,left:(square.charCodeAt(0)-97)*50})
-  }));
-  const board={closest:noop,querySelectorAll:s=>s.startsWith('piece')?pieces:[],
-    getBoundingClientRect:()=>({width:400,height:400,left:0,top:0})};
-  const root={querySelector:s=>s.includes('cg-board')?board:null,querySelectorAll:()=>[]};
-  const document={title:'Ваш ход',querySelector:s=>s.startsWith('.')?root:null,
-    getElementById:noop,querySelectorAll:()=>[{value:game.fen()}]};
-  const ctx=createContext({URL,location:{href:lichess},document});
-  for (const name of ['sites','lichess']) runInContext(source(name),ctx);
-  const state=ctx.tochnyAdapter.snapshot();
+  const box=index=>()=>{
+    const i=board.flipped?63-index:index;
+    return {width:80,height:80,top:Math.floor(i/8)*80,left:(i%8)*80};
+  };
+  function load(game) {
+    board.fen=game.fen();
+    board.pieces=game.board().flat().map((p,i)=>p && ({
+      classList:classes(p.color==='w'?'white':'black',roles[p.type]),matches:()=>false,getBoundingClientRect:box(i)
+    })).filter(Boolean);
+  }
+  load(position());
+  board.closest=sel=>sel==='.orientation-black' && board.flipped ? board :
+    sel.startsWith('main,') ? ctx.document : null;
+  board.querySelectorAll=sel=>sel.startsWith('piece:not') ? board.pieces :
+    sel==='square.last-move' ? (board.lastMove || []).map(i=>({getBoundingClientRect:box(i)})) : [];
+  const mini={closest:()=>true,getBoundingClientRect:box(0)};
+  ctx.getComputedStyle=()=>({visibility:'visible'});
+  Object.assign(ctx.document,{
+    title:'Ваш ход',getElementById:()=>board.init,
+    querySelector:s=>s.startsWith('.puzzle__feedback') ? board.marker : null,
+    querySelectorAll:s=>s==='cg-board'?[mini,board]:s.startsWith('.analyse__underboard') && board.input?[{value:board.input}]:[],
+    createElementNS:()=>({dataset:{},style:{},setAttribute:noop,append:noop,remove:noop})
+  });
+  board.parentElement={append:el=>{board.arrow=el;el.isConnected=true;}};
+  return {...page,load};
+}
+
+test('Lichess still reads a game and can recover an analysis position from the FEN field',()=>{
+  const {ctx,board,message,load}=lichessFixture(lichess);
+  const game=replay(['e4','c5']);
+  load(game);
+  board.meta={};
+  const {state}=message();
   assert.equal(state.kind,'game');
   assert.equal(state.id,'TestAi42');
   assert.equal(state.pieces,game.fen().split(' ')[0]);
   assert.equal(matchBoard(state).turn(),'w');
   ctx.location.href='https://lichess.org/analysis';
-  assert.equal(ctx.tochnyAdapter.snapshot().fen,game.fen());
+  board.input=game.fen();
+  assert.equal(message().state.fen,game.fen());
+});
+
+test('Lichess analysis follows the displayed node, not orientation, for both colours with Ctrl',async()=>{
+  const page=lichessFixture('https://lichess.org/analysis');
+  const {board,load,key}=page;
+  board.flipped=true;
+  const {runner,clicks,element}=runnerFixture(page,async game=>({uci:game.turn()==='w'?'e2e4':'c7c5'}));
+  await runInContext('paused=false;sync()',runner);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(element('turn').textContent,'Ход белых');
+  assert.equal(board.arrow.dataset.key,'e2e4true');
+  key('keydown');key('keyup');
+  await runner.sync();
+  assert.deepEqual(clicks,[[280,120],[280,280]]);
+  load(replay(['e4']));
+  await runner.sync();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(element('turn').textContent,'Ход чёрных');
+  assert.equal(board.arrow.dataset.key,'c7c5true');
+  key('keydown');key('keyup');
+  await runner.sync();
+  assert.deepEqual(clicks.slice(2),[[440,520],[440,360]]);
+});
+
+test('A held Ctrl continues through analysis hash changes and stops on release',async()=>{
+  const page=lichessFixture('https://lichess.org/analysis#0');
+  const {ctx,key,load}=page;
+  const {runner,clicks}=runnerFixture(page,async game=>({uci:game.turn()==='w'?'e2e4':'c7c5'}));
+  await runInContext('paused=false;sync()',runner);
+  await new Promise(resolve=>setImmediate(resolve));
+  key('keydown');
+  ctx.time+=400;
+  await runner.sync();
+  assert.equal(clicks.length,2);
+  load(replay(['e4']));
+  ctx.location.href='https://lichess.org/analysis#1';
+  await runner.sync();
+  await new Promise(resolve=>setImmediate(resolve));
+  await runner.sync();
+  assert.equal(clicks.length,4);
+  key('keyup');
+  load(replay(['e4','c5']));
+  await runner.sync();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(clicks.length,4);
+});
+
+test('Lichess training uses the pre-puzzle PGN, updates on the next task and ignores stale requests',()=>{
+  const {board,load,key,message,ctx}=lichessFixture('https://lichess.org/training');
+  board.meta={};
+  board.flipped=true;
+  board.init={textContent:JSON.stringify({data:{game:{pgn:'1. e4 a6 2. e5 d5'}}})};
+  const game=replay(['e4','a6','e5','d5']);
+  load(game);
+  const first=message();
+  assert.ok(first.state.puzzle && first.state.freeMoves);
+  assert.equal(matchBoard(first.state).fen(),game.fen());
+  key('keydown');key('keyup');
+  assert.equal(message().ready,true);
+  ctx.location.href='https://lichess.org/training/another';
+  load(replay(['c4','e5','Nc3']));
+  board.marker={classList:classes('king','black')};
+  board.flipped=false;
+  assert.equal(message('prepare',{uci:'e5d6',key:first.key}),false);
+  const second=message();
+  assert.equal(second.queued,false);
+  assert.equal(matchBoard(second.state).turn(),'b');
+});
+
+test('Custom Lichess position uses its actual turn and rights without an open FEN tab',()=>{
+  const game=replay(['e4','a6','e5','d5']);
+  const page=lichessFixture('https://lichess.org/analysis/standard/'+game.fen().replaceAll(' ','_'));
+  page.load(game);
+  page.board.meta={};
+  assert.equal(matchBoard(page.message().state).fen(),game.fen());
+  page.ctx.location.href='https://lichess.org/editor';
+  page.board.input=game.fen();
+  assert.equal(page.message().state.freeMoves,false);
+});
+
+test('Chessground last move works without FEN or a score sheet and mismatched analysis data cannot be played',()=>{
+  const {board,load,message}=lichessFixture('https://lichess.org/study/abc12345');
+  board.meta={};
+  board.flipped=true;
+  load(replay(['e4','e5','Nf3']));
+  board.lastMove=[62,45];
+  const {state}=message();
+  assert.equal(matchBoard(state).turn(),'b');
+  assert.equal(state.freeMoves,true);
+  board.meta={fen:position().fen()};
+  assert.equal(message().state.pieces,null);
+  board.meta={variant:'atomic',fen:board.fen};
+  assert.equal(message().state.kind,'variant');
 });
 
 test('Overlay follows the board, ignores pointer events and disappears on a new position',()=>{

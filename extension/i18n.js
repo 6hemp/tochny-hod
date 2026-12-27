@@ -46,6 +46,7 @@ export const messages = {
   waitBoard: ["Жду появления доски на странице.","Waiting for the board to appear.","En attente de l’échiquier sur la page."],
   review: ["Просмотр партии","Game review","Relecture de la partie"],
   game: ["Партия","Game","Partie"],
+  puzzle: ["Задача","Puzzle","Problème"],
   analysis: ["Доска анализа","Analysis board","Échiquier d’analyse"],
   unknownTurn: ["Не определена очередь хода","Side to move unknown","Trait indéterminé"],
   updating: ["Обновляю доску…","Updating board…","Mise à jour de l’échiquier…"],
