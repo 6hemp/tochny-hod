@@ -9,7 +9,7 @@ export function verifyGame(game, id) {
     return !p?.user && Number.isInteger(p?.aiLevel) && p.aiLevel >= 1 && p.aiLevel <= 8;
   });
   if (ai.length !== 1) throw Error('Подсказки отключены. Соперник должен быть встроенным компьютером Lichess.');
-  return { id, color: ai[0] === 'white' ? 'b' : 'w', moves: game.moves?.split(/\s+/).filter(Boolean) || [] };
+  return { id, color: ai[0] === 'white' ? 'b' : 'w', moves: game.moves?.split(/\s+/).filter(Boolean) || [], fen:game.fen };
 }
 
 export function position(fen = DEFAULT_POSITION) {
@@ -47,14 +47,18 @@ export function replay(moves, start = 'startpos') {
 export function matchBoard(state, verified, previous) {
   if (state.kind !== 'ai' || state.id !== verified?.id || !state.pieces) return null;
   const matches = g => g.fen().split(' ')[0] === state.pieces;
-  for (const moves of [state.moves, verified.moves]) {
+  for (const moves of [state.moves, verified.moves].filter(m => m?.length)) {
     try {
       const game = replay(moves);
       if (matches(game)) return game;
     } catch { /* The website may still be updating its notation. */ }
   }
-  if (previous) {
-    const game = new Chess(previous.fen());
+  let initial = position();
+  if (verified.fen) {
+    try { initial = position(verified.fen); } catch { /* use the standard starting position */ }
+  }
+  for (const source of previous ? [previous, initial] : [initial]) {
+    const game = new Chess(source.fen());
     if (matches(game)) return game;
     for (const move of game.moves({verbose:true})) {
       if (move.after.split(' ')[0] === state.pieces) {

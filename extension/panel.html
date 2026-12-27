@@ -12,11 +12,6 @@
     <h1>Точный ход</h1>
     <small>Stockfish 19</small>
   </header>
-  <nav aria-label="Режим">
-    <button id="hintsTab" aria-pressed="true">Подсказки</button>
-    <button id="botTab" aria-pressed="false">Автоигра</button>
-  </nav>
-
   <main id="hints">
     <div class="status">
       <span id="context">Поиск доски</span>
@@ -30,6 +25,12 @@
       </div>
       <h2 id="message">Подключаюсь к доске…</h2>
       <p id="detail"></p>
+    </section>
+    <section id="single" hidden>
+      <label class="row">Ход по Ctrl<input type="checkbox" id="shortcut" role="switch"></label>
+      <p class="note" id="playStatus" role="status"></p>
+      <a class="open" id="keyboardSettings" href="https://lichess.org/account/preferences/game-behavior" target="_blank" rel="noopener noreferrer" hidden>Настройки игры Lichess <span>↗</span></a>
+      <p class="note">Lichess запрещает программные ходы через интерфейс даже в игре с компьютером. Есть риск блокировки аккаунта.</p>
     </section>
     <section id="variation" hidden>
       <div class="caption">Вариант движка</div>
@@ -48,27 +49,7 @@
     </div>
     <a class="open" href="https://lichess.org/setup/ai" target="_blank" rel="noopener noreferrer">Играть с компьютером <span>↗</span></a>
     <a class="open" href="https://lichess.org/analysis" target="_blank" rel="noopener noreferrer">Открыть доску анализа <span>↗</span></a>
-    <p class="note">Подсказки доступны на доске анализа и против встроенного компьютера Lichess. Ход на сайте вы делаете сами.</p>
-  </main>
-
-  <main id="bot" hidden>
-    <section class="card" aria-live="polite">
-      <div class="caption">Lichess Bot API</div>
-      <h2 id="botStatus">Игра за аккаунт BOT</h2>
-      <p id="botDetail">Запустите партию на аккаунте BOT и укажите её ссылку. Движок будет ходить за бота до остановки или закрытия панели.</p>
-    </section>
-    <form id="connect" autocomplete="off">
-      <label>Ссылка или номер партии
-        <input id="game" type="text" required spellcheck="false" placeholder="https://lichess.org/…" maxlength="160">
-      </label>
-      <label>Токен с правом bot:play
-        <input id="token" type="password" required autocomplete="off" placeholder="Вставьте токен BOT" maxlength="256">
-      </label>
-      <button class="primary" type="submit">Запустить автоигру</button>
-    </form>
-    <button class="primary" id="stop" hidden>Остановить автоигру</button>
-    <p class="note">Токен передаётся только Lichess и не сохраняется расширением. Для каждой партии нужен отдельный запуск.</p>
-    <a class="open" href="https://lichess.org/account/oauth/token/create?scopes%5B%5D=bot%3Aplay" target="_blank" rel="noopener noreferrer">Создать токен для бота <span>↗</span></a>
+    <p class="note">Подсказки работают против встроенного компьютера и на доске анализа.</p>
   </main>
   <footer>
     <a href="https://lichess.org/page/fair-play" target="_blank" rel="noopener noreferrer">Правила Lichess</a>

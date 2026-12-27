@@ -1,58 +1,105 @@
 # Tochny Hod · Точный ход
 
-**A Google Chrome extension for studying standard chess on Lichess.** Stockfish 19 Lite runs locally in a Web Worker. The side panel shows the recommended move, its evaluation, search depth, and a possible continuation.
+Tochny Hod is a Chrome extension for studying standard chess on Lichess. It runs Stockfish 19 Lite on your computer, draws a green arrow for the recommended move, and shows the evaluation and a possible continuation in Chrome’s side panel.
 
-**Version 1.0.0** · Chrome 116 or later · Russian interface
+**Version 1.1.0** · Google Chrome 116 or newer on desktop · Russian interface
 
-| Mode | Where to use it | What happens |
-| --- | --- | --- |
-| Hints · Подсказки | [Analysis board](https://lichess.org/analysis) or [practice against the built-in computer](https://lichess.org/setup/ai) | A green arrow shows the suggested move. You move the pieces. |
-| Bot play · Автоигра | An ongoing game involving your own Lichess BOT account | The extension submits moves through the [Lichess Bot API](https://lichess.org/api#tag/Bot). |
+[Download ZIP](https://github.com/6hemp/tochny-hod/archive/refs/heads/main.zip) · [Installation](#install-in-google-chrome) · [First analysis](#try-your-first-analysis) · [Troubleshooting](#troubleshooting)
 
-Use hints only for analysis and practice against the built-in computer. Keep engine assistance off when playing other accounts, including accounts marked BOT. See the [Lichess fair play guidelines](https://lichess.org/page/fair-play).
+## Install in Google Chrome
 
-## Install in Chrome
+The download includes the chess engine. You can install the extension without Git, Node.js, a build step, or a Lichess API token.
 
-1. Download the repository with **Code → Download ZIP** and extract it, or clone it with `git clone https://github.com/6hemp/tochny-hod.git`.
-2. Open `chrome://extensions/` and turn on **Developer mode**.
-3. Click **Load unpacked** and select the [`extension/`](extension/) folder containing `manifest.json`. Keep that folder on disk.
-4. Reload any open Lichess tabs. Click the rook icon in Chrome’s Extensions menu to open **Точный ход**.
+### 1. Download and extract the project
 
-The extension includes the chess engine and its WebAssembly module. You can use it without Node.js or a build step.
+1. Open the [repository](https://github.com/6hemp/tochny-hod) and choose **Code → Download ZIP**. You can also use the **Download ZIP** link above.
+2. Find `tochny-hod-main.zip` in your Downloads folder. On Windows, right-click it and choose **Extract All**. On macOS, double-click it. On Linux, use your archive manager’s **Extract** option.
+3. Move the extracted folder to a permanent location, such as your Documents folder. Chrome will read the extension files from this location each time it starts.
+4. Open the extracted project and locate the **`extension`** folder. Check that it contains `manifest.json`.
 
-## Read a suggestion
+```text
+tochny-hod-main/
+├── extension/           ← Select this folder in Chrome
+│   ├── manifest.json
+│   ├── panel.html
+│   ├── icons/
+│   └── vendor/
+├── tests/
+└── README.md
+```
 
-Open the analysis board, select **Подсказки**, and try a position. For example, **g1 → f3** with **Nf3** means the knight moves from g1 to f3.
+### 2. Load the extension
 
-- **За белых** shows the score from White’s perspective. Positive values favor White and negative values favor Black. **M3** indicates mate in three.
-- **Глубина** is the search depth in half-moves. **Вариант движка** shows the line Stockfish expects after the suggested move.
-- **Время на расчёт** sets the search time per position to 0.4, 1.5, 4, or 10 seconds. Use **Стрелка на доске** to hide the arrow or **Пауза** to pause analysis.
+1. In a new Chrome tab, paste `chrome://extensions/` into the address bar and press **Enter**.
+2. Turn on **Developer mode** in the upper-right corner.
+3. Click **Load unpacked** near the top of the page.
+4. Navigate to the extracted project, select the **`extension`** folder itself, and click **Select Folder** or **Open**.
+5. Look for **Точный ход • шахматный тренер** on the extensions page. Check that the card shows version **1.1.0** and the extension is enabled.
 
-If the panel cannot read the position, open **FEN / PGN** below the analysis board. In a practice game, use a 2D board, show the move list, and return to the latest move. The extension withholds hints when the move record and visible pieces disagree.
+### 3. Pin the rook icon
 
-## Run your own Lichess bot
+1. Click the **Extensions** puzzle-piece icon beside Chrome’s address bar.
+2. Find **Точный ход** and click the pin next to it.
+3. Open a Lichess board and click the rook icon to open the side panel. Keep the panel open while studying.
 
-1. Start a standard chess game with an existing Lichess **BOT** account. This extension does not create games or accept challenges.
-2. On that account, [create a personal access token](https://lichess.org/account/oauth/token/create) with the `bot:play` scope. Keep it private.
-3. In **Автоигра**, enter the game URL or eight-character game ID and the token. Click **Запустить автоигру**.
-4. Keep the panel open. The extension verifies that the account is a BOT participating in the selected game, then adjusts its search time to the remaining clock.
+For screenshots of Chrome’s installation controls, see [Chrome’s guide to loading an unpacked extension](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
 
-Click **Остановить автоигру** to stop sending moves. The game clock may keep running. Restart the session if the connection drops.
+## Try your first analysis
+
+1. Open the [Lichess analysis board](https://lichess.org/analysis) and select **FEN & PGN** below the board so the extension can read the position.
+2. Click the rook icon. After the search finishes, a green arrow should appear on the board and the recommended move should appear in the panel.
+3. Play a move on the analysis board. The panel should update for the other side. For example, **g1 → f3** and **Nf3** both describe a knight moving from g1 to f3.
+
+You can also [practice against the built-in Lichess computer](https://lichess.org/setup/ai). Choose standard chess and a 2D board. The panel suggests a move when it is your turn.
+
+| Panel label | Meaning |
+| --- | --- |
+| За белых | Evaluation from White’s perspective. Positive scores favor White. Negative scores favor Black. |
+| Глубина | Search depth in half-moves. |
+| Вариант движка | The continuation Stockfish expects after the suggested move. |
+| Время на расчёт | Search time per position. Choose 0.4, 1.5, 4, or 10 seconds. |
+| Стрелка на доске | Show or hide the green arrow. |
+| Пауза | Pause analysis. |
+
+## Changes in 1.1.0
+
+- The extension reads the active Lichess tab when you open the panel, including games already open in Chrome.
+- Local board detection replaces the Bot API workflow. The bot account and access token fields have been removed.
+- The optional **Ход по Ctrl** control enters one suggested move through the keyboard input field in a recognized computer game. It is off by default.
+
+> [!IMPORTANT]
+> [Lichess fair play rules](https://lichess.org/page/fair-play) prohibit programmatic moves through the site interface, including against the built-in computer. Leave **Ход по Ctrl** off and move the pieces yourself. Keep engine assistance off in games against other accounts, including BOT accounts.
+
+## Update an existing installation
+
+1. Download and extract the new ZIP. Replace the contents of the previously installed `extension` folder with the new version, keeping the folder path the same.
+2. Open `chrome://extensions/` and click the circular **Reload** icon on the **Точный ход** card. Check the version number and review any new permission request.
+3. Refresh open Lichess tabs and reopen the side panel.
+
+## Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| Chrome cannot find the manifest | Extract the ZIP completely. Select the folder where you can see `manifest.json` directly inside it. |
+| **Load unpacked** is missing | Check that you are using desktop Chrome and **Developer mode** is on. A managed browser may restrict local extensions. |
+| The rook icon is missing | Open Chrome’s **Extensions** menu, find **Точный ход**, and pin it. |
+| The panel cannot find a position | Make the Lichess tab active. On the analysis board, open the FEN/PGN section. In a computer game, show the move list and return to the latest move. |
+| The panel shows a move without an arrow | Enable **Стрелка на доске** and keep the side panel open. |
 
 ## Data and permissions
 
-The extension uses Chrome’s side panel and reads the board on `https://lichess.org/`. It saves the search time and arrow preference locally. If the page does not identify the opponent, the extension can request the public game export from Lichess. Bot tokens are sent only to Lichess and are never saved in extension storage.
+The extension uses Chrome’s side panel and scripting permissions to read the active board on `https://lichess.org/` and draw the arrow. Stockfish runs locally. The extension stores the search time, arrow visibility, and Ctrl preference locally.
 
 ## Development
 
-From the repository root, run the unit tests with Node.js and npm.
+To run the unit tests from the project root, use Node.js and npm.
 
 ```sh
 npm ci --ignore-scripts
 npm test
 ```
 
-The tests cover move validation, position matching, bot account checks, streamed game events, and the bundled engine files. The optional `npm run test:browser` suite uses a temporary Chrome profile and intercepted Lichess requests.
+The optional `npm run test:browser` suite uses a temporary Chrome profile and simulated Lichess pages.
 
 ## Third-party components
 
