@@ -6,121 +6,84 @@
   let id, analysis, board;
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   let overlay, expiry, lease, cachedInit, cachedGame;
-  let activeGame, heldSince, suppressed = false, pending, consumed, displayedKey, notice = '';
-  let pressedPosition, queuedPosition, hint, previousFocus;
+  let activeGame, heldSince, pressedPosition, queuedPosition, pending, consumed, displayedKey;
+  let notice = '';
   const holdDelay = 300;
-  const validSan = san => typeof san === 'string' && /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san);
-  const moveField = () => document.querySelector('.keyboard-move input.ready:not([disabled]):not([readonly])');
+  const stamp = state => [state.id,state.ply,state.pieces].join(':');
   const release = () => { heldSince = pressedPosition = undefined; };
-  function restoreFocus() {
-    const saved = previousFocus;
-    previousFocus = undefined;
-    if (!saved || document.activeElement !== saved.field) return;
-    if (saved.element === document.body || !saved.element?.isConnected) saved.field.blur();
-    else saved.element.focus({preventScroll:true});
-  }
-  function focusField(field) {
-    if (document.activeElement === field) return;
-    previousFocus = {field, element:document.activeElement};
-    field.focus({preventScroll:true});
-  }
-  function restoreAfterKey() {
-    const saved = previousFocus;
-    if (saved) setTimeout(() => { if (previousFocus === saved) restoreFocus(); },0);
-  }
-  const cancel = () => { release(); queuedPosition = pending = undefined; restoreFocus(); suppressed = true; };
-  const stop = () => { activeGame = hint = undefined; clearTimeout(lease); cancel(); };
+  const cancel = () => { release(); queuedPosition = pending = undefined; };
+  const stop = () => { activeGame = undefined; clearTimeout(lease); cancel(); };
   const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
-  // Chessground reuses selection squares and hides them after a move.
-  function hasActiveSelection() {
-    return Array.from(board.querySelectorAll('square.selected, piece.dragging'))
-      .some(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
-  }
-  function usable(field) {
+  const promotionMenu = () => document.querySelector('#promotion-choice');
+  function usable() {
     const focused = document.activeElement;
-    return field && !field.value && field.getClientRects().length && document.hasFocus() &&
-      !document.hidden && !window.getSelection()?.toString().trim() &&
-      (focused === field || (!focused?.isContentEditable &&
-        !focused?.closest('input, textarea, select, [role="textbox"], [role="combobox"]')));
+    return document.hasFocus() && !document.hidden &&
+      !focused?.isContentEditable && !focused?.closest('input, textarea, select, [role="textbox"], [role="combobox"]') &&
+      !window.getSelection()?.toString().trim();
   }
-  function hold() {
-    if (!suppressed && activeGame && heldSince == null && usable(moveField())) heldSince = performance.now();
+  function available(state) {
+    return chrome.runtime?.id && activeGame && state.kind === 'game' && state.id === activeGame &&
+      !state.reviewing && state.pieces && usable() && !promotionMenu() &&
+      !Array.from(board.querySelectorAll('square.selected, piece.dragging'))
+        .some(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
   }
-  for (const name of ['pointerdown','wheel','contextmenu','pagehide']) {
-    window.addEventListener(name, cancel, {capture:true, passive:true});
+  function requested(state) {
+    return queuedPosition === stamp(state) || (heldSince != null && performance.now()-heldSince >= holdDelay);
   }
-  window.addEventListener('blur',cancel);
+  function ready(key,state) {
+    return !pending && displayedKey === key && available(state) && requested(state) && consumed !== stamp(state);
+  }
+  function point(square, flipped) {
+    const rect = board.getBoundingClientRect();
+    const file = square.charCodeAt(0)-97, rank = Number(square[1])-1;
+    return {x:rect.left+((flipped?7-file:file)+0.5)*rect.width/8,
+      y:rect.top+((flipped?rank:7-rank)+0.5)*rect.height/8};
+  }
+  function aim(job, point, container) {
+    if (!container.contains(document.elementFromPoint(point.x,point.y))) return false;
+    job.target = {point,container};
+    return point;
+  }
+  window.addEventListener('pointerdown', e => {
+    const job = pending;
+    const target = job?.target;
+    if (!e.isTrusted || !target || e.button !== 0 || !target.container.contains(e.target) ||
+        Math.hypot(e.clientX-target.point.x,e.clientY-target.point.y)>=2) {
+      cancel();
+      return;
+    }
+    job.target = undefined;
+    job.clicks++;
+    if (job.clicks !== 2) return;
+    const played = consumed = stamp(job.state);
+    queuedPosition = pressedPosition = undefined;
+    notice = 'Жду обновления позиции…';
+    setTimeout(() => {
+      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+    },1500);
+  },true);
+  for (const name of ['wheel','contextmenu','pagehide','pointercancel','blur']) {
+    window.addEventListener(name,cancel,{capture:name !== 'blur',passive:true});
+  }
   document.addEventListener('visibilitychange',cancel);
   window.addEventListener('keydown', e => {
     if (!e.isTrusted) return;
     if (e.key !== 'Control' || !plain(e)) return cancel();
-    if (e.repeat) return;
-    suppressed = false;
-    hold();
-    if (heldSince == null) return;
+    if (e.repeat || !activeGame || !usable()) return;
     const state = snapshot();
-    if (board && hasActiveSelection()) return cancel();
-    if (state.id !== activeGame || state.reviewing || !state.pieces) return;
+    if (!available(state)) return;
+    heldSince = performance.now();
     pressedPosition = stamp(state);
-    // Let Lichess handle a short press directly via its normal keyup listener.
-    if (hint && JSON.stringify(state) === displayedKey) focusField(moveField());
   },true);
-  // A pointer event also reports Ctrl if it was held before the panel connected.
-  window.addEventListener('pointermove', e => {
-    if (!e.isTrusted) return;
-    if (!e.ctrlKey) {
-      suppressed = false;
-      if (heldSince != null) { release(); restoreFocus(); }
-    }
-    else if (!e.buttons && plain(e)) hold();
-  },true);
-
-  const stamp = state => [state.id,state.ply,state.pieces].join(':');
-  function ready(key, state) {
-    const held = heldSince != null && performance.now()-heldSince >= holdDelay;
-    return chrome.runtime?.id && activeGame === state.id && state.pieces && !state.reviewing &&
-      (held || queuedPosition === stamp(state)) && displayedKey === key && usable(moveField()) &&
-      !hasActiveSelection();
-  }
-  function submit(key, field, san) {
-    const state = snapshot();
-    if (!chrome.runtime?.id || !usable(field) || state.id !== activeGame || state.reviewing ||
-        !state.pieces || hasActiveSelection() || JSON.stringify(state) !== key || consumed === stamp(state)) return;
-    queuedPosition = pending = pressedPosition = undefined;
-    const text = san.replace(/[+#]$/,'');
-    const played = consumed = stamp(state);
-    field.value = text;
-    notice = 'Жду обновления позиции…';
-    setTimeout(() => {
-      if (field.value === text) field.value = '';
-      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
-    },1500);
-  }
   window.addEventListener('keyup', e => {
     if (!e.isTrusted) return;
-    if (e.key === 'Control') {
-      const position = pressedPosition;
-      const short = heldSince != null && performance.now()-heldSince < holdDelay;
-      suppressed = false;
-      release();
-      const field = moveField();
-      restoreAfterKey();
-      if (!position || !short || !plain(e) || !usable(field)) return;
-      const state = snapshot();
-      if (state.id !== activeGame || !state.pieces || state.reviewing || stamp(state) !== position ||
-          consumed === position || hasActiveSelection()) return;
-      const key = JSON.stringify(state);
-      if (key === displayedKey && hint && e.target === field) submit(key,field,hint);
-      else queuedPosition = position;
-      return;
-    }
-    if (e.key !== 'F24') return cancel();
-    const job = pending;
-    pending = undefined;
-    restoreAfterKey();
-    if (!job || !plain(e) || performance.now() > job.until || e.target !== job.field ||
-        job.field !== moveField() || !ready(job.key,snapshot())) return;
-    submit(job.key,job.field,job.san);
+    if (e.key !== 'Control') return cancel();
+    const position = pressedPosition;
+    const short = heldSince != null && performance.now()-heldSince < holdDelay;
+    release();
+    if (!position || !short || !plain(e)) return;
+    const state = snapshot();
+    if (available(state) && stamp(state) === position && consumed !== position) queuedPosition = position;
   },true);
 
   // The page can contain private player IDs. Only read the board, side and moves.
@@ -284,27 +247,40 @@
       return;
     }
     if (message.type === 'prepare') {
-      const field = moveField();
       const state = snapshot();
-      if (!ready(message.key,state) || !validSan(message.san) || stamp(state) === consumed ||
-          JSON.stringify(state) !== message.key) return reply(false);
-      focusField(field);
-      if (document.activeElement !== field) { restoreFocus(); return reply(false); }
-      const job = pending = {key:message.key, field, san:message.san, until:performance.now()+600};
-      setTimeout(() => {
-        if (pending !== job) return;
-        pending = undefined;
-        restoreFocus();
-      },600);
+      if (!ready(message.key,state) || JSON.stringify(state) !== message.key ||
+          !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(message.uci)) return reply(false);
+      const job = pending = {key:message.key, state, uci:message.uci, clicks:0};
+      setTimeout(() => { if (pending === job) pending = undefined; },2200);
+      return reply(aim(job,point(job.uci,state.flipped),board));
+    }
+    if (message.type === 'destination') {
+      const job = pending;
+      const state = snapshot();
+      if (!job || job.key !== message.key || job.clicks !== 1 || !usable() ||
+          !requested(state) || JSON.stringify(state) !== job.key) return reply(false);
+      return reply(aim(job,point(job.uci.slice(2),state.flipped),board));
+    }
+    if (message.type === 'promotion') {
+      const job = pending;
+      const menu = promotionMenu();
+      if (!job || job.key !== message.key || job.clicks !== 2 || !usable() || !menu) return reply(false);
+      const role = Object.keys(roles).find(role => roles[role] === job.uci[4]);
+      if (!role) return reply(false);
+      const square = menu.querySelector('piece.'+role)?.closest('square');
+      if (!square) return reply(false);
+      const box = square.getBoundingClientRect();
+      return reply(aim(job,{x:box.left+box.width/2,y:box.top+box.height/2},square));
+    }
+    if (message.type === 'finish') {
+      if (pending?.key === message.key) pending = undefined;
       return reply(true);
     }
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
-    if (key !== displayedKey && pending) { pending = undefined; restoreFocus(); }
     if (state.pieces && stamp(state) !== queuedPosition) queuedPosition = undefined;
     displayedKey = key;
-    hint = message.key === key && validSan(message.san) ? message.san : undefined;
     if (state.kind === 'game' && state.pieces && !state.reviewing && stamp(state) !== consumed) {
       consumed = undefined;
       notice = '';
@@ -318,7 +294,7 @@
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null,
+    reply({state, key, notice, holding:heldSince != null,
       queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);

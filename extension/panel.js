@@ -55,14 +55,12 @@ $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
 let attached, detaching, inputError = '';
-let candidate, keyboard = false, boardNotice = '', holding = false, playable = false;
+let candidate, boardNotice = '', playable = false;
 $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
   let text = inputError;
-  $('keyboardSettings').hidden = !enabled || keyboard;
-  if (enabled && !keyboard) text = 'Включите ввод ходов с клавиатуры на Lichess и обновите страницу.';
-  else if (enabled) text = inputError || boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.';
+  if (enabled) text = inputError || boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.';
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
@@ -92,8 +90,18 @@ chrome.debugger.onDetach.addListener(source => {
   }
 });
 
-// Only the side panel can issue this fixed keyboard command. The page never
-// chooses a debugger target, method or parameters.
+const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
+
+// Emit browser mouse events so Chessground receives ordinary board clicks.
+async function clickSquare(target, point, modifiers = 0) {
+  const {x,y} = point;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  for (const type of ['mousePressed','mouseReleased']) {
+    await chrome.debugger.sendCommand(target,'Input.dispatchMouseEvent',{
+      type,x,y,button:'left',clickCount:1,modifiers
+    });
+  }
+}
 async function playRequested(tab, key, round) {
   const valid = () => round === generation && !paused && currentTab === tab.id && currentKey === key &&
     $('shortcut').checked && playable && candidate;
@@ -109,13 +117,36 @@ async function playRequested(tab, key, round) {
       const target = {tabId:tab.id};
       await chrome.debugger.attach(target,'1.3');
       attached = target;
+      await delay(180);
     }
     if (attached?.tabId !== tab.id || !await stillActive()) return disconnect();
-    const prepared = await chrome.tabs.sendMessage(tab.id,{type:'prepare',key,san:candidate.san});
-    if (prepared && valid() && attached?.tabId === tab.id) {
-      await chrome.debugger.sendCommand(attached,'Input.dispatchKeyEvent',{
-        type:'keyUp', key:'F24', code:'F24', windowsVirtualKeyCode:135, modifiers:holding ? 2 : 0
-      });
+    const target = attached;
+    const uci = candidate.uci;
+    const ask = type => chrome.tabs.sendMessage(tab.id,{type,key,uci});
+    try {
+      const from = await ask('prepare');
+      if (!from || !valid() || attached !== target) return;
+      await clickSquare(target,from);
+      await delay(45);
+      if (!await stillActive()) return;
+      const to = await ask('destination');
+      if (!to || !valid() || attached !== target) return;
+      const promotes = uci.length === 5;
+      // Ctrl on the destination click asks Lichess to show the promotion menu
+      // even when auto-queen is enabled.
+      await clickSquare(target,to,promotes ? 2 : 0);
+      if (promotes) {
+        for (let attempt=0; attempt<12 && await stillActive(); attempt++) {
+          const choice = await ask('promotion');
+          if (choice && valid() && attached === target) {
+            await clickSquare(target,choice);
+            break;
+          }
+          await delay(40);
+        }
+      }
+    } finally {
+      await ask('finish').catch(() => {});
     }
   } catch {
     if (valid()) disableInput('Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.');
@@ -129,7 +160,7 @@ function cancel() {
     chrome.tabs.sendMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
   }
   currentKey = arrow = candidate = undefined;
-  playable = holding = false;
+  playable = false;
   boardNotice = '';
   $('single').hidden = true;
   controls();
@@ -183,7 +214,7 @@ function analyse(state) {
     if (signal.aborted) return;
     arrow = result.uci;
     if (playable) {
-      candidate = {san:result.san};
+      candidate = {uci:result.uci};
       controls();
     }
     for (const field of ['from','to','san','depth','score','line']) set(field,result[field] ?? '—');
@@ -219,7 +250,6 @@ async function sync() {
     }
     const request = {
       type:'position', key:currentKey, enabled:$('shortcut').checked,
-      san:$('shortcut').checked ? candidate?.san : undefined,
       arrow:$('arrows').checked ? arrow : null
     };
     let response;
@@ -231,9 +261,7 @@ async function sync() {
     }
     const {state,key} = response;
     if (round !== generation) return;
-    keyboard = response.keyboard;
     boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
-    holding = response.holding;
     controls();
     // Keep the session across moves and Ctrl releases to avoid banner flicker.
     if (!$('shortcut').checked || !['game','hidden'].includes(state.kind)) disconnect();

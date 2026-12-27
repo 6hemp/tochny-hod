@@ -135,7 +135,7 @@ try {
   <link rel="stylesheet" href="/assets/chessground.base.css">
   <main class="round"><div class="main-board" style="width:440px;height:440px"></div>
   <a href="/game/TestAi42/black/analysis#1">Анализировать</a>
-  <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div></main>
+  <l4x><kwdb>Nf3</kwdb></l4x></main>
   <script type="module">
     import {Chessground} from '/dist/chessground.js';
     import {Chess} from '/chess.js';
@@ -144,7 +144,13 @@ try {
     const board = Chessground(document.querySelector('.main-board'),{
       fen:game.fen(),turnColor:'black',orientation:'black',animation:{enabled:false},
       movable:{color:'black',free:true,events:{after:(from,to)=>{
-        makeMove({from,to});
+        if (window.ignoreMove) {
+          window.unchanged++;
+          board.set({fen:game.fen(),turnColor:'black'});
+          return;
+        }
+        const move=makeMove({from,to});
+        if (!window.manual) window.played.push(move);
         window.manual=false;
       }}}
     });
@@ -157,13 +163,7 @@ try {
       return move.san;
     }
     window.reply=()=>makeMove(game.moves()[0]);
-    document.querySelector('input').addEventListener('keyup', e=>{
-      if(!e.isTrusted || !e.target.value) return;
-      if(e.target.value.length===1) return; // still typing a move
-      window.lastKey=e.key;
-      window.played.push(makeMove(e.target.value));
-      e.target.value='';
-    });
+
     window.manualMove=()=>game.moves({verbose:true}).find(m=>!m.promotion && m.piece!=='k');
   </script>`;
   await site.go('https://lichess.org/game/TestAi42XXXX');
@@ -241,7 +241,6 @@ try {
   await manual(false);
   await key('keyDown','Control','ControlRight',2); await delay(70); await key('keyUp','Control','ControlRight');
   await wait(site,'window.played.length===3');
-  assert.equal(await site.evaluate('window.lastKey'),'Control');
   await delay(600);
   assert.equal(await site.evaluate('window.played.length'),3);
   await site.evaluate('window.reply()');
@@ -257,15 +256,9 @@ try {
   await wait(site,'!!document.querySelector("svg[data-key]")');
   await delay(600);
   assert.equal(await site.evaluate('window.played.length'),4);
-  await site.evaluate('document.querySelector("input").value="a"');
-  await down(); await delay(700); await up();
-  assert.equal(await site.evaluate('window.played.length'),4);
-  assert.equal(await site.evaluate('document.querySelector("input").value'),'a');
-  await site.evaluate('document.querySelector("input").value=""');
   await manual(true);
   await down();
   await wait(site,'window.played.length===5');
-  assert.equal(await site.evaluate('window.lastKey'),'F24');
   await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
   await site.evaluate('window.reply()');
   await wait(site,'window.played.length===6');
@@ -273,7 +266,7 @@ try {
   await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
   await site.evaluate('window.reply()');
   await wait(site,'!!document.querySelector("svg[data-key]")');
-  await site.evaluate('document.querySelector("input").value="";window.unchanged=0;document.querySelector("input").addEventListener("keyup", e=>{if(e.target.value){window.unchanged++;e.target.value="";e.stopImmediatePropagation()}},true)');
+  await site.evaluate('window.ignoreMove=true;window.unchanged=0');
   await down();
   await wait(site,'window.unchanged===1');
   assert.equal(await panel.evaluate('document.querySelector("#playStatus").innerText.includes("Ctrl зажат")'),false);
@@ -322,5 +315,35 @@ try {
   await wait(panel,'document.querySelector("#detail").textContent.includes("Без истории") && !document.querySelector("#move").hidden');
   await legalAt(17);
   console.log('Chrome • history jump to ply 8, no move submitted, no-list cold start at ply 17');
+  const promotionFen = '8/7P/8/8/8/1q6/2k5/K7 w - - 0 1';
+  const promotionData = JSON.stringify({game:{id:'TestAi42',variant:'fromPosition',fen:promotionFen},player:{color:'white'}});
+  fixture = createFixture(0,'<l4x></l4x>')
+    .replace('<main class="round">','<script id="page-init-data" type="application/json">'+promotionData+'</script><main class="round">')
+    .replace("game.load('"+fenAt(0)+"')","game.load('"+promotionFen+"')")
+    .replaceAll("color:'black'","color:'white'")
+    .replace("turnColor:'black'","turnColor:'white'")
+    .replace('/black/analysis','/white/analysis')
+    .replace('        const move=makeMove({from,to});',`
+        if (!board.state.stats.ctrlKey) throw Error('Promotion picker was not requested');
+        const menu=document.createElement('div');
+        menu.id='promotion-choice';
+        menu.style.cssText='position:fixed;inset:30px auto auto 460px;display:grid;z-index:10';
+        for(const [role,promotion] of Object.entries({queen:'q',knight:'n',rook:'r',bishop:'b'})) {
+          const square=document.createElement('square');
+          square.style.cssText='position:relative;display:block;width:40px;height:40px;background:#ddd';
+          square.innerHTML='<piece class="'+role+' white"></piece>';
+          square.onclick=()=>{window.played.push(makeMove({from,to,promotion}));menu.remove()};
+          menu.append(square);
+        }
+        document.body.append(menu);
+        return;`);
+  await site.go('https://lichess.org/game/TestAi42XXXX');
+  await wait(panel,'!document.querySelector("#move").hidden && /h8=[QRBN]/.test(document.querySelector("#san").textContent)');
+  const promotion = await panel.evaluate('document.querySelector("#san").textContent');
+  await down(); await up();
+  await wait(site,'window.played.length===1');
+  assert.deepEqual(await site.evaluate('window.played'),[promotion]);
+  assert.equal(await site.evaluate('document.querySelectorAll("input").length'),0);
+  console.log('Chrome • board promotion with three clicks',promotion);
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }
