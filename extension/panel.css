@@ -6,14 +6,27 @@ header,.status,.hero,.row,.metrics { display:flex; align-items:center; justify-c
 header { gap:10px; margin-bottom:22px }
 h1,h2,p { margin:0 }
 h1 { font-size:clamp(17px,5.6vw,23px); letter-spacing:-.7px; font-weight:700 }
-small { margin-left:auto; color:var(--faint); font-size:12px; font-weight:600 }
+.brand { margin-right:auto; line-height:1.15 }
+small { color:var(--faint); font-size:11px; font-weight:500; letter-spacing:.25px }
+#languages { position:relative; font-size:13px; z-index:2 }
+#languages summary,.language-list button { display:flex; align-items:center; gap:8px; padding:7px 10px; font-weight:500; white-space:nowrap; cursor:pointer }
+#languages summary { background:white; border:1px solid var(--line); border-radius:9px; list-style:none }
+#languages summary::-webkit-details-marker { display:none }
+#languages summary::after { content:''; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); margin:0 2px }
+#languages[open] summary::after { transform:translateY(2px) rotate(225deg) }
+.flag { width:21px; height:14px; border-radius:2px; box-shadow:0 0 0 1px #163d2921; overflow:hidden }
+.language-list { position:absolute; top:calc(100% + 5px); right:0; padding:4px; background:white; border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 22px #142c2521 }
+.language-list button { width:100%; min-width:143px; border-radius:7px }
+.language-list button:hover { background:#f0f4ee }
+.language-list [aria-pressed=true] { background:#e4f2e9; color:var(--accent) }
+.language-list [aria-pressed=true]::after { content:'✓'; margin-left:auto }
+footer { text-align:center; padding-top:4px }
+#donate { display:inline-flex; align-items:center; gap:6px; color:var(--faint); font-size:12px; padding:5px }
+#donate:hover,#donate:focus-visible { color:var(--accent) }
 button,input,select { color:inherit; font:inherit }
 button,select,input[type="checkbox"] { cursor:pointer }
-.popup { width:330px; padding:14px 18px }
+.popup { width:350px; padding:12px 18px 8px }
 .popup header { margin-bottom:8px }
-.popup #answer { height:155px }
-.popup #variation { height:58px }
-.popup .settings { margin-top:10px }
 .run-controls { margin-bottom:9px }
 .run-controls .row { min-height:40px }
 #runStatus { color:var(--faint); font-size:12px; margin-top:4px }
@@ -74,3 +87,21 @@ input[type=checkbox]:checked::before { transform:translateX(17px) }
   .row { min-height:48px }
   .limits legend { padding-block:10px 8px }
 }
+@media (max-width:305px) {
+  #currentLanguage { display:none }
+}
+.popup .row { min-height:36px; padding-block:4px }
+.popup .run-controls,.popup .status { margin-bottom:4px }
+.popup #openPanel { padding:2px 0; font-size:13px }
+.popup #runStatus { margin-top:1px }
+.popup .settings { margin:6px 0 0 }
+.popup .limits legend { padding-block:7px 5px }
+.popup .modes span { padding-block:5px }
+.popup .preset { margin-top:1px }
+.popup #answer { padding:11px 16px; height:139px }
+.popup .hero { font-size:36px; margin:4px 0 8px }
+.popup .metrics { padding-top:8px }
+.popup .card p { font-size:13px; margin-top:6px }
+.popup #variation { padding-top:6px; height:50px }
+.popup #line { margin-top:2px; font-size:14px }
+.popup #single .note { font-size:12px; margin-bottom:6px }

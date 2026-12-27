@@ -3,18 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Точный ход</title>
+  <title data-i18n="name">Точный ход</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+    <g id="flag-ru"><path fill="#fff" d="M0 0h30v20H0z"/><path fill="#0039a6" d="M0 6.66h30v6.68H0z"/><path fill="#d52b1e" d="M0 13.33h30V20H0z"/></g>
+    <g id="flag-en">
+      <path fill="#012169" d="M0 0h30v20H0z"/>
+      <path stroke="#fff" stroke-width="4" d="m0 0 30 20M0 20 30 0"/>
+      <path stroke="#c8102e" stroke-width="1.5" d="M-1 0 14 10M16 10 31 20M0 21 15 11M15 9 30 -1"/>
+      <path stroke="#fff" stroke-width="7" d="M15 0v20M0 10h30"/>
+      <path stroke="#c8102e" stroke-width="4" d="M15 0v20M0 10h30"/>
+    </g>
+    <g id="flag-fr"><path fill="#fff" d="M0 0h30v20H0z"/><path fill="#002395" d="M0 0h10v20H0z"/><path fill="#ed2939" d="M20 0h10v20H20z"/></g>
+  </defs></svg>
   <header>
     <img src="icons/48.png" width="36" height="36" alt="">
-    <h1>Точный ход</h1>
-    <small>Stockfish 19</small>
+    <div class="brand"><h1 data-i18n="name">Точный ход</h1><small>Stockfish 19</small></div>
+    <details id="languages">
+      <summary id="languageToggle">
+        <svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><use id="currentFlag" href="#flag-ru"/></svg>
+        <span id="currentLanguage">Русский</span>
+      </summary>
+      <div class="language-list">
+        <button type="button" lang="ru" data-language="ru">
+          <svg class="flag" aria-hidden="true" viewBox="0 0 30 20">
+            <use href="#flag-ru"/>
+          </svg>Русский
+        </button>
+        <button type="button" lang="en" data-language="en">
+          <svg class="flag" aria-hidden="true" viewBox="0 0 30 20">
+            <use href="#flag-en"/>
+          </svg>English
+        </button>
+        <button type="button" lang="fr" data-language="fr">
+          <svg class="flag" aria-hidden="true" viewBox="0 0 30 20">
+            <use href="#flag-fr"/>
+          </svg>Français
+        </button>
+      </div>
+    </details>
   </header>
   <div class="run-controls">
-    <label class="row">Фоновый режим<input type="checkbox" id="background" role="switch"></label>
-    <button id="openPanel" class="text" hidden>Открыть боковую панель</button>
+    <label class="row"><span data-i18n="background">Фоновый режим</span><input type="checkbox" id="background" role="switch"></label>
+    <button id="openPanel" class="text" data-i18n="openPanel" hidden>Открыть боковую панель</button>
     <p id="runStatus" role="status"></p>
   </div>
   <main id="hints">
@@ -26,21 +59,21 @@
       <div class="caption" id="turn"></div>
       <div id="move" hidden>
         <div class="hero"><strong id="from"></strong><span>⟶</span><strong id="to"></strong><b id="san"></b></div>
-        <div class="metrics"><span>За белых <b id="score"></b></span><span>Глубина <b id="depth"></b></span></div>
+        <div class="metrics"><span><span data-i18n="whiteScore">За белых</span> <b id="score"></b></span><span><span data-i18n="depthText">Глубина</span> <b id="depth"></b></span></div>
       </div>
       <h2 id="message">Подключаюсь к доске…</h2>
       <p id="detail"></p>
     </section>
     <section id="variation" hidden>
-      <div class="caption">Вариант движка</div>
+      <div class="caption" data-i18n="variation">Вариант движка</div>
       <div id="line" dir="ltr"></div>
     </section>
     <div class="settings">
       <fieldset class="limits">
-        <legend>Лимит расчёта</legend>
+        <legend data-i18n="searchLimit">Лимит расчёта</legend>
         <div class="modes">
-          <label><input type="radio" name="mode" value="time" checked><span>По времени</span></label>
-          <label><input type="radio" name="mode" value="depth"><span>По глубине</span></label>
+          <label><input type="radio" name="mode" value="time" checked><span data-i18n="byTime">По времени</span></label>
+          <label><input type="radio" name="mode" value="depth"><span data-i18n="byDepth">По глубине</span></label>
         </div>
         <div class="row preset">
           <label for="duration" id="presetLabel">Время на ход</label>
@@ -54,13 +87,19 @@
           <p id="limitHelp" role="status"></p>
         </div>
       </fieldset>
-      <label class="row">Стрелка на доске<input type="checkbox" id="arrows" role="switch" checked></label>
+      <label class="row"><span data-i18n="arrows">Стрелка на доске</span><input type="checkbox" id="arrows" role="switch" checked></label>
       <section id="single" hidden>
-        <label class="row">Ходы по Ctrl<input type="checkbox" id="shortcut" role="switch"></label>
+        <label class="row"><span data-i18n="shortcut">Ходы по Ctrl</span><input type="checkbox" id="shortcut" role="switch"></label>
         <p class="note" id="playStatus" role="status"></p>
       </section>
     </div>
   </main>
+  <footer>
+    <a id="donate" href="https://boosty.to/bhemp" target="_blank" rel="noopener noreferrer">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21 3.5 12C-2 5 7-1 12 6 17-1 26 5 20.5 12Z"/></svg>
+      <span data-i18n="donate">Поддержать автора на Boosty</span>
+    </a>
+  </footer>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Точный ход",
-  "version": "2.0.3",
-  "description": "Локальный анализ позиции Stockfish 19 на Lichess и Chess.com. Один ход или серия по Ctrl. Настройка времени и глубины.",
+  "name": "__MSG_extensionName__",
+  "default_locale": "ru",
+  "version": "2.1.0",
+  "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["sidePanel", "scripting", "debugger", "offscreen"],
   "host_permissions": ["https://lichess.org/*", "https://www.chess.com/*", "https://chess.com/*"],
-  "action": { "default_title": "Открыть «Точный ход»", "default_popup": "panel.html?popup=1" },
+  "action": { "default_title": "__MSG_openExtension__", "default_popup": "panel.html?popup=1" },
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "panel.html" },
   "content_security_policy": {

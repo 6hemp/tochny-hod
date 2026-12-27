@@ -65,11 +65,11 @@
     const played = consumed = stamp(job.state);
     const deadline = retryAfter = performance.now() + 1500;
     queuedPosition = pressedPosition = undefined;
-    notice = 'Жду обновления позиции…';
+    notice = 'waitUpdate';
     setTimeout(() => {
       if (consumed === played && retryAfter === deadline) {
-        notice = chessCom ? 'Доска не изменилась. Проверьте ход и нажмите Ctrl ещё раз.' :
-          'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+        notice = chessCom ? 'retryMove' :
+          'confirmMove';
       }
     },1500);
   },true);
@@ -205,7 +205,7 @@
       draw(message.arrow, state.flipped);
     } else clear();
     const selection = chessCom && onGame(state) && adapter.busy();
-    reply({state, key, notice:selection ? 'Снимите выделение фигуры и нажмите Ctrl.' : notice, holding:heldSince != null,
+    reply({state, key, notice:selection ? 'deselect' : notice, holding:heldSince != null,
       queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Precise Move"
+  },
+  "openExtension": {
+    "message": "Open Precise Move"
+  },
+  "extensionDescription": {
+    "message": "Local Stockfish 19 analysis for Lichess and Chess.com. Play with Ctrl and set a time or depth limit."
+  }
+}

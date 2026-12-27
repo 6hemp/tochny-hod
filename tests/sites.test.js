@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createContext, runInContext} from 'node:vm';
 import {position, replay, matchBoard} from '../extension/chess-core.js';
 import {parseLimit} from '../extension/engine.js';
+import {languageOf,translate,decimal} from '../extension/i18n.js';
 import '../extension/sites.js';
 
 const source = name => readFileSync('extension/'+name+'.js','utf8');
@@ -152,14 +153,14 @@ function runnerFixture({ctx,message,click},search) {
   const elements=new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id,{classList:{toggle:noop},add:noop,append:noop,
-      replaceChildren:noop,removeAttribute:noop});
+      replaceChildren:noop,removeAttribute:noop,getAttribute:noop});
     return elements.get(id);
   }
   const runner=createContext({
     URLSearchParams,AbortController,location:{search:'?runner=1'},setInterval:noop,setTimeout:fn=>fn(),
     localStorage:{paused:'true',holdCtrl:'true'},window:{addEventListener:noop},
-    document:{body:element('body'),getElementById:element,querySelectorAll:()=>[],createElement:element},
-    Option:class {},chessPage,parseLimit,position,matchBoard,
+    document:{documentElement:{},body:element('body'),getElementById:element,querySelectorAll:()=>[],createElement:element},
+    Option:class {},chessPage,parseLimit,position,matchBoard,languageOf,translate,decimal,
     search,
     chrome:{runtime:{onMessage:hook,sendMessage:async({op,data,type,point})=>{
       if (op==='active') return {ok:true,value:{id:1,url:ctx.location.href,active:true}};
@@ -325,7 +326,7 @@ test('Hidden hints do not block Ctrl, and visible selection explains why input i
   const query=board.querySelectorAll;
   board.querySelectorAll=sel=>sel.includes('.hint')?[{getClientRects:()=>[{}]}]:query(sel);
   ctx.getComputedStyle=()=>({visibility:'visible',opacity:'1'});
-  assert.match(message().notice,/выделение/);
+  assert.equal(message().notice,'deselect');
   key('keydown');key('keyup');
   assert.equal(message().ready,false);
   ctx.getComputedStyle=()=>({visibility:'visible',opacity:'0'});

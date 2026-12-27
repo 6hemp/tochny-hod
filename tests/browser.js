@@ -27,7 +27,8 @@ try {
     throw Error(expr+'\n'+await panel.evaluate('document.body.innerText')+'\n'+JSON.stringify(errors));
   };
   await wait(panel,'document.querySelector("#duration")?.options.length>0');
-  assert.equal(await panel.evaluate('document.querySelectorAll("a:not(#keyboardSettings), footer").length'),0);
+  assert.equal(await panel.evaluate('document.querySelector("footer a#donate").href'),'https://boosty.to/bhemp');
+  assert.equal(await panel.evaluate('document.querySelectorAll("[data-language]").length'),3);
   assert.equal(await panel.evaluate('chrome.runtime.getManifest().action.default_popup'),'panel.html?popup=1');
   const choose = value => panel.evaluate(`document.querySelector("#duration").value="${value}";document.querySelector("#duration").dispatchEvent(new Event("change"))`);
   const enterLimit = value => panel.evaluate(`document.querySelector("#limit").value="${value}";document.querySelector("#limit").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}))`);
@@ -75,7 +76,7 @@ try {
   }
   await screenshot('hints');
   const switchMode = mode => panel.evaluate(`document.querySelector("input[value='${mode}']").click()`);
-  assert.equal(await panel.evaluate('chrome.runtime.getManifest().name'),'Точный ход');
+  assert.equal(await panel.evaluate('chrome.runtime.getManifest().name===chrome.i18n.getMessage("extensionName")'),true);
   assert.equal(await panel.evaluate('document.querySelector("#warning")'),null);
   await switchMode('depth');
   assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['6','10','15','16','17','19','20','21','22','23','28','custom']);

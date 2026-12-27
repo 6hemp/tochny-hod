@@ -1,10 +1,18 @@
 import './sites.js';
 import { position, matchBoard } from './chess-core.js';
 import { search, parseLimit } from './engine.js';
+import { languageOf, translate, decimal } from './i18n.js';
 
 const $ = id => document.getElementById(id);
-const set = (id, value) => { $(id).textContent = value; };
 const prefs = localStorage;
+let language = languageOf(prefs.language);
+const t = value => translate(language,value);
+const values = Object.create(null);
+function set(id, value) {
+  values[id] = value;
+  const text = id === 'score' ? decimal(value,language) : t(value);
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
 const params = new URLSearchParams(location.search);
 const runner = params.has('runner');
 const popup = params.has('popup');
@@ -18,13 +26,13 @@ $('openPanel').onclick = async () => {
     await chrome.sidePanel.open({windowId:window.id});
     globalThis.close();
   } catch {
-    set('runStatus','Не удалось открыть боковую панель.');
+    set('runStatus','panelError');
   }
 };
 
 async function bridge(op,args = {}) {
   const result = await chrome.runtime.sendMessage({target:'background-chess',op,...args});
-  if (!result?.ok) throw Error(result?.error || 'Фоновое подключение недоступно.');
+  if (!result?.ok) throw Error(result?.error || 'bridgeError');
   return result.value;
 }
 const activeTab = () => bridge('active');
@@ -34,7 +42,7 @@ const presets = {
   time: [[100,200,400], [750,1000,1500], [2000,4000,10000]],
   depth: [[6,10,15,16,17], [19,20,21], [22,23,28]]
 };
-const groupNames = ['Быстро','Обычный расчёт','Подробный анализ'];
+const groupNames = ['fast','normal','deep'];
 const modes = document.querySelectorAll('input[name=mode]');
 let mode = prefs.mode === 'depth' || (!prefs.mode && prefs.duration === 'depth') ? 'depth' : 'time';
 let limit;
@@ -42,18 +50,18 @@ let limit;
 function renderPresets() {
   const depth = mode === 'depth';
   for (const radio of modes) radio.checked = radio.value === mode;
-  set('presetLabel',depth ? 'Глубина поиска' : 'Время на ход');
+  set('presetLabel',depth ? 'searchDepth' : 'moveTime');
   duration.replaceChildren();
   presets[mode].forEach((values, i) => {
     const group = document.createElement('optgroup');
-    group.label = groupNames[i];
+    group.label = t(groupNames[i]);
     for (const value of values) {
-      const label = depth ? String(value) : String(value/1000).replace('.',',') + ' с';
+      const label = depth ? String(value) : decimal(value/1000,language) + (language === 'ru' ? ' с' : ' s');
       group.append(new Option(label,value));
     }
     duration.append(group);
   });
-  duration.add(new Option(depth ? 'Своя глубина' : 'Своё время','custom'));
+  duration.add(new Option(t(depth ? 'customDepth' : 'customTime'),'custom'));
   const saved = depth ? prefs.depthPreset : prefs.duration;
   duration.value = saved || (depth && prefs.duration === 'depth' ? 'custom' : '');
   if (!duration.value) duration.value = depth ? '21' : '1500';
@@ -64,18 +72,64 @@ function showLimit() {
   const depth = mode === 'depth';
   const custom = duration.value === 'custom';
   $('limitSettings').hidden = !custom;
-  set('limitLabel',depth ? 'Полуходы' : 'Время, с');
+  set('limitLabel',depth ? 'plies' : 'seconds');
   input.inputMode = depth ? 'numeric' : 'decimal';
   if (custom) {
     limit = parseLimit(mode,depth ? prefs.depth : prefs.seconds) || parseLimit(mode,depth ? 16 : 1.5);
   } else {
     limit = parseLimit(mode,depth ? duration.value : Number(duration.value)/1000);
   }
-  input.value = String(depth ? limit.depth : limit.milliseconds / 1000).replace('.',',');
+  input.value = decimal(depth ? limit.depth : limit.milliseconds / 1000,language);
   input.removeAttribute('aria-invalid');
-  set('limitHelp', depth ? 'От 1 до 30 полуходов. До 60 с на позицию.' : 'От 0,01 до 120 с. Например, 0,35.');
+  set('limitHelp', depth ? 'depthHelp' : 'timeHelp');
 }
-renderPresets();
+const languageMenu = $('languages');
+const languageButtons = document.querySelectorAll('[data-language]');
+function localize() {
+  language = languageOf(prefs.language);
+  document.documentElement.lang = language;
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const button of languageButtons) {
+    const selected = button.dataset.language === language;
+    button.setAttribute('aria-pressed',String(selected));
+    if (selected) {
+      const name = button.textContent.trim();
+      $('currentLanguage').textContent = name;
+      $('currentFlag').setAttribute('href','#flag-'+language);
+      $('languageToggle').setAttribute('aria-label',t('language')+', '+name);
+    }
+  }
+  for (const [id,value] of Object.entries(values)) set(id,value);
+  const invalid = input.getAttribute('aria-invalid') === 'true';
+  const draft = input.value;
+  renderPresets();
+  if (invalid) {
+    input.value = draft;
+    input.setAttribute('aria-invalid','true');
+    set('limitHelp',mode === 'depth' ? 'depthInvalid' : 'timeInvalid');
+  }
+}
+function closeLanguages() {
+  languageMenu.open = false;
+  $('languageToggle').focus();
+}
+for (const button of languageButtons) button.onclick = () => {
+  prefs.language = button.dataset.language;
+  localize();
+  closeLanguages();
+};
+window.addEventListener('keydown',e => {
+  if (languageMenu.open && e.key === 'Escape') closeLanguages();
+});
+window.addEventListener('pointerdown',e => {
+  if (languageMenu.open && !languageMenu.contains(e.target)) languageMenu.open = false;
+});
+window.addEventListener('focusin',e => {
+  if (languageMenu.open && !languageMenu.contains(e.target)) languageMenu.open = false;
+});
+set('context','looking');
+set('message','connecting');
+localize();
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = prefs.paused === 'true', currentTab, currentUrl, currentKey, lastState, arrow, analysis, previous, previousId;
@@ -87,10 +141,10 @@ function controls() {
   let text = inputError;
   const analysisOnly = !lastState?.freeMoves && (lastState?.kind === 'analysis' || lastState?.reviewing);
   const otherSide = lastState?.analyseBothSides && lastState.pieces && !playable && !$('move').hidden;
-  if (enabled) text = inputError || (analysisOnly ? 'Для этой позиции доступны только подсказки.' :
-    otherSide ? 'Сейчас ход соперника. Ctrl сработает в ваш ход.' :
-    boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.');
-  if ($('playStatus').textContent !== text) set('playStatus',text);
+  if (enabled) text = inputError || (analysisOnly ? 'hintsOnly' :
+    otherSide ? 'waitCtrl' :
+    boardNotice || 'ctrlHelp');
+  set('playStatus',text);
 }
 $('shortcut').onchange = () => {
   prefs.holdCtrl = $('shortcut').checked;
@@ -115,7 +169,7 @@ function disableInput(text) {
 function onDetach(source) {
   if (attached && source.tabId === attached.tabId) {
     attached = undefined;
-    disableInput('Chrome отключил отладчик. Ввод остановлен.');
+    disableInput('debuggerOff');
   }
 }
 
@@ -180,7 +234,7 @@ async function playRequested(tab, key, round) {
     }
   } catch {
     if (await stillActive().catch(() => false)) {
-      disableInput('Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.');
+      disableInput('inputFailed');
     }
   }
 }
@@ -200,7 +254,7 @@ function reset() {
   cancel();
   previousId = previous = currentTab = currentUrl = undefined;
 }
-function message(title, details = '', context = 'Ожидание', turn = '') {
+function message(title, details = '', context = 'waiting', turn = '') {
   $('context').classList.toggle('live', !!turn);
   set('context',context);
   set('turn',turn);
@@ -211,35 +265,35 @@ function message(title, details = '', context = 'Ожидание', turn = '') {
 }
 
 function analyse(state, refreshing = false) {
-  if (state.kind === 'variant') return message('Другой вариант шахмат','Движок рассчитан на стандартные правила.');
-  if (state.kind === 'over') return message('Партия завершена', 'Перейдите на доску анализа, чтобы разобрать варианты.');
-  if (state.kind === 'hidden') return message('Вкладка неактивна');
-  if (state.kind === 'missing') return message('Доска не найдена', 'Жду появления доски на странице.');
+  if (state.kind === 'variant') return message('variant','standardOnly');
+  if (state.kind === 'over') return message('gameOver', 'analyseGame');
+  if (state.kind === 'hidden') return message('inactive');
+  if (state.kind === 'missing') return message('noBoard', 'waitBoard');
   const live = state.kind === 'game';
-  const context = state.reviewing ? 'Просмотр партии' : live ? 'Партия' : 'Доска анализа';
+  const context = state.reviewing ? 'review' : live ? 'game' : 'analysis';
   let game;
   if (live || (state.kind === 'analysis' && 'pieces' in state)) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
     game = matchBoard(state, previous);
-    if (!game) return message(state.pieces ? 'Не определена очередь хода' : 'Обновляю доску…',state.pieces ? 'Проверьте видимость списка ходов.' : '',context);
+    if (!game) return message(state.pieces ? 'unknownTurn' : 'updating',state.pieces ? 'showMoves' : '',context);
     previous = game;
   } else {
-    if (!state.fen) return message('Не вижу позицию','Под доской откройте вкладку FEN / PGN.',context);
+    if (!state.fen) return message('noPosition','openFen',context);
     try { game = position(state.fen); }
-    catch { return message('Недопустимая позиция','Проверьте фигуры, очередь хода и права на рокировку.',context); }
+    catch { return message('invalidPosition','checkPosition',context); }
   }
-  const turn = game.turn() === 'w' ? 'Ход белых' : 'Ход чёрных';
-  if (game.isCheckmate()) return message('Мат', '', context, turn);
-  if (game.isStalemate()) return message('Пат', '', context, turn);
-  if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
+  const turn = game.turn() === 'w' ? 'whiteTurn' : 'blackTurn';
+  if (game.isCheckmate()) return message('mate', '', context, turn);
+  if (game.isStalemate()) return message('stalemate', '', context, turn);
+  if (game.isInsufficientMaterial()) return message('material', '', context, turn);
   playable = state.freeMoves === true || (live && !state.reviewing && game.turn() === state.color);
-  if (live && !state.analyseBothSides && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
-  if (refreshing && arrow && !$('move').hidden) set('detail','Пересчитываю…');
-  else message('Ищу лучший ход…','',context,turn);
+  if (live && !state.analyseBothSides && !state.reviewing && !playable) return message('opponent', 'afterReply',context,turn);
+  if (refreshing && arrow && !$('move').hidden) set('detail','recalculating');
+  else message('searching','',context,turn);
   const { signal } = analysis = new AbortController();
   search(game, limit, signal, ({depth, score}) => {
-    set('detail','Глубина ' + depth + (limit.depth ? ' из ' + limit.depth : '') + '  ·  За белых ' + score);
+    set('detail',{depth,target:limit.depth,score});
   }).then(result => {
     if (signal.aborted) return;
     arrow = result.uci;
@@ -249,15 +303,15 @@ function analyse(state, refreshing = false) {
     }
     for (const field of ['from','to','san','depth','score','line']) set(field,result[field] ?? '—');
     set('detail',[
-      limit.depth && result.depth < limit.depth ? 'Расчёт завершён до заданной глубины.' : '',
-      game.approximate ? 'Без истории ходов. Рокировка и взятие на проходе не учтены.' : ''
-    ].filter(Boolean).join(' '));
+      limit.depth && result.depth < limit.depth ? 'earlyStop' : '',
+      game.approximate ? 'approximate' : ''
+    ].filter(Boolean));
     $('move').hidden = $('variation').hidden = false;
     $('message').hidden = true;
     controls();
     sync();
   }).catch(error => {
-    if (!signal.aborted) message('Ошибка анализа',error.message,context);
+    if (!signal.aborted) message('analysisError',error.message,context);
   });
 }
 
@@ -279,8 +333,8 @@ async function sync() {
       if (currentKey !== 'outside') {
         cancel();
         currentKey = 'outside';
-        if (tab && !tab.url) message('Нет доступа к вкладке','Проверьте доступ расширения к сайту в Chrome.');
-        else message('Lichess или Chess.com','Откройте партию или доску анализа.');
+        if (tab && !tab.url) message('denied','checkAccess');
+        else message('sites','openGame');
       }
       return;
     }
@@ -298,7 +352,7 @@ async function sync() {
     if (!response?.state) return;
     const {state,key} = response;
     if (round !== generation) return;
-    boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
+    boardNotice = response.notice || (response.queued && playable ? 'queued' : '');
     controls();
     // Keep the session across moves and Ctrl releases to avoid banner flicker.
     if (!$('shortcut').checked) disconnect();
@@ -318,7 +372,7 @@ async function sync() {
     if (currentKey !== 'other') {
       cancel();
       currentKey = 'other';
-      message('Не удалось подключиться','Проверьте доступ расширения к сайту и обновите вкладку с партией.');
+      message('connectionFailed','retryAccess');
     }
   } finally {
     busy = false;
@@ -341,7 +395,7 @@ function restart() {
 }
 function showPause() {
   paused = prefs.paused === 'true';
-  set('pause',paused ? 'Продолжить' : 'Пауза');
+  set('pause',paused ? 'resume' : 'pause');
 }
 $('pause').onclick = () => {
   prefs.paused = String(!paused);
@@ -364,7 +418,7 @@ function applyLimit() {
   const depth = mode === 'depth';
   if (!next) {
     input.setAttribute('aria-invalid','true');
-    set('limitHelp',depth ? 'Введите целое число от 1 до 30.' : 'Введите от 0,01 до 120 с, до трёх знаков после запятой.');
+    set('limitHelp',depth ? 'depthInvalid' : 'timeInvalid');
     return;
   }
   const changed = limit.depth !== next.depth || limit.milliseconds !== next.milliseconds;
@@ -381,7 +435,8 @@ $('arrows').onchange = () => { prefs.arrows = $('arrows').checked; sync(); };
 const resultFields = ['context','turn','message','detail','from','to','san','depth','score','line','playStatus'];
 function publish() {
   const view = JSON.stringify({
-    fields:resultFields.map(id => $(id).textContent),
+    version:2,
+    fields:resultFields.map(id => values[id] ?? ''),
     hidden:['move','message','variation'].map(id => $(id).hidden)
   });
   if (prefs.backgroundView !== view) prefs.backgroundView = view;
@@ -390,6 +445,7 @@ function publish() {
 function showBackgroundView() {
   if (runner || !prefs.backgroundView) return;
   const view = JSON.parse(prefs.backgroundView);
+  if (view.version !== 2) return;
   resultFields.forEach((id,index) => set(id,view.fields[index]));
   ['move','message','variation'].forEach((id,index) => { $(id).hidden = view.hidden[index]; });
   $('context').classList.toggle('live',!!$('turn').textContent);
@@ -398,7 +454,7 @@ function showBackgroundView() {
 function showRunMode() {
   const enabled = prefs.background === 'true';
   backgroundToggle.checked = enabled;
-  set('runStatus',enabled ? 'Фоновый режим включён.' : '');
+  set('runStatus',enabled ? 'backgroundOn' : '');
   showBackgroundView();
 }
 
@@ -406,7 +462,7 @@ let port;
 function connectView() {
   port = chrome.runtime.connect({name:'chess-view'});
   port.onMessage.addListener(result => {
-    if (!result?.ok) set('runStatus','Не удалось запустить анализ.');
+    if (!result?.ok) set('runStatus','startError');
   });
   port.onDisconnect.addListener(() => setTimeout(connectView,400));
   port.postMessage({enabled:prefs.background === 'true'});
@@ -418,6 +474,7 @@ backgroundToggle.onchange = () => {
 };
 
 window.addEventListener('storage',e => {
+  if (e.key === 'language') return localize();
   if (e.key === 'backgroundView') return showBackgroundView();
   if (e.key === 'background') return showRunMode();
   if (e.key === 'paused') {
@@ -426,7 +483,7 @@ window.addEventListener('storage',e => {
       if (paused) {
         generation++;
         cancel();
-        message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.','Пауза');
+        message('paused','resumeHelp','pause');
         publish();
       } else {
         sync();
@@ -462,7 +519,7 @@ showPause();
 $('single').hidden = false;
 if (runner) {
   if (paused) {
-    message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.','Пауза');
+    message('paused','resumeHelp','pause');
     publish();
   }
   sync();

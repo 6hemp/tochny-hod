@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Coup précis"
+  },
+  "openExtension": {
+    "message": "Ouvrir Coup précis"
+  },
+  "extensionDescription": {
+    "message": "Analyse locale avec Stockfish 19 sur Lichess et Chess.com. Jouez avec Ctrl et réglez le temps ou la profondeur."
+  }
+}

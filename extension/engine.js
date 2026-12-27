@@ -17,7 +17,7 @@ export function search(game, limit, signal, progress = () => {}) {
     signal.throwIfAborted();
     const {milliseconds, depth:target} = limit;
     const engine = new Worker('vendor/stockfish-19-lite-single.js');
-    const timer = setTimeout(() => fail(Error('Движок не ответил вовремя. Повторите анализ.')), milliseconds + 12000);
+    const timer = setTimeout(() => fail(Error('timeout')), milliseconds + 12000);
     function close() {
       signal.removeEventListener('abort', cancel);
       clearTimeout(timer);
@@ -26,7 +26,7 @@ export function search(game, limit, signal, progress = () => {}) {
     function fail(error) { close(); reject(error); }
     function cancel() { fail(signal.reason); }
     signal.addEventListener('abort', cancel, {once:true});
-    engine.onerror = () => fail(Error('Не удалось запустить Stockfish. Проверьте файлы расширения.'));
+    engine.onerror = () => fail(Error('engineFailed'));
     let depth = 0, score, pv = [];
     engine.onmessage = ({data}) => {
       if (signal.aborted) return;
@@ -48,7 +48,7 @@ export function search(game, limit, signal, progress = () => {}) {
           const uci = data.split(' ')[1];
           if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) throw Error();
           resolve({...moveInfo(game, uci, pv), depth, score});
-        } catch { reject(Error('Движок не вернул допустимый ход.')); }
+        } catch { reject(Error('illegalMove')); }
       }
     };
     engine.postMessage('uci');

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Точный ход"
+  },
+  "openExtension": {
+    "message": "Открыть «Точный ход»"
+  },
+  "extensionDescription": {
+    "message": "Локальный анализ позиции Stockfish 19 на Lichess и Chess.com. Один ход или серия по Ctrl. Настройка времени и глубины."
+  }
+}
