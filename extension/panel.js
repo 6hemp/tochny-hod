@@ -240,9 +240,9 @@ async function playRequested(tab, key, round) {
   }
 }
 
-function cancel() {
+function cancel(stopBoard = true) {
   analysis?.abort();
-  if (currentTab && currentKey) {
+  if (stopBoard && currentTab && currentKey) {
     boardMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
   }
   currentKey = arrow = candidate = undefined;
@@ -325,9 +325,8 @@ async function sync() {
     const tab = await activeTab();
     if (round !== generation) return;
     const page = chessPage(tab?.url);
-    // Lichess can update the move number in the hash on every analysis move.
-    // Keep a held key on this board, but still check the full URL before clicks.
-    const boardUrl = page?.site === 'lichess' && page.mode === 'analysis' ? tab.url.split('#')[0] : tab?.url;
+    // A changed FEN, move number or puzzle id invalidates the search, not Ctrl.
+    const boardUrl = page?.series ?? tab?.url;
     if (currentTab !== tab?.id || currentUrl !== boardUrl) {
       cancel();
       lastState = previous = previousId = undefined;
@@ -367,7 +366,9 @@ async function sync() {
       }
       return;
     }
-    cancel();
+    // The board already accepted the new snapshot. Never send a delayed stop
+    // for the previous position (it might reappear after an animation).
+    cancel(false);
     currentKey = key;
     lastState = state;
     controls();

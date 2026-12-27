@@ -152,7 +152,7 @@ test('A replacement board with the same position never receives the previous Ctr
   assert.equal(message().queued,false);
 });
 
-function runnerFixture({ctx,message,click},search) {
+function runnerFixture({ctx,message,click},search,background) {
   const clicks=[];
   const elements=new Map();
   function element(id) {
@@ -166,7 +166,9 @@ function runnerFixture({ctx,message,click},search) {
     document:{documentElement:{},body:element('body'),getElementById:element,querySelectorAll:()=>[],createElement:element},
     Option:class {},chessPage,parseLimit,position,matchBoard,languageOf,translate,decimal,
     search,
-    chrome:{runtime:{onMessage:hook,sendMessage:async({op,data,type,point})=>{
+    chrome:{runtime:{onMessage:background?.onMessage ?? hook,sendMessage:async request=>{
+      const {op,data,type,point}=request;
+      if (background && op) return {ok:true,value:await background.command(request)};
       if (op==='active') return {ok:true,value:{id:1,url:ctx.location.href,active:true}};
       if (op==='board') return {ok:true,value:message(data.type,data)};
       if (op==='mouse' && type==='mousePressed') {
@@ -484,6 +486,164 @@ test('A held Ctrl continues through analysis hash changes and stops on release',
   await runner.sync();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(clicks.length,4);
+});
+
+const settle = () => new Promise(resolve=>setImmediate(resolve));
+
+// Run the real board script, runner and service worker together. The simulated
+// page changes history during the destination press, before mouseReleased.
+function lichessSession(page,search,onMove) {
+  const {ctx,click,message}=page;
+  let updated,notify,documentId='doc-1';
+  const actions=[], connections=[];
+  const chrome={
+    runtime:{id:'test',getURL:name=>'chrome-extension://test/'+name,onConnect:hook,onMessage:hook,
+      sendMessage:async msg=>notify(msg,{id:'test'})},
+    sidePanel:{setPanelBehavior:async()=>{}},
+    tabs:{query:async()=>[{id:1,active:true,url:ctx.location.href}],
+      sendMessage:async(id,data,target)=>{
+        if (target.documentId && target.documentId!==documentId) throw Error('Wrong document');
+        return message(data.type,data);
+      },
+      onUpdated:{addListener:fn=>updated=fn},onRemoved:hook},
+    debugger:{onDetach:hook,attach:async()=>connections.push('attach'),detach:async()=>connections.push('detach'),
+      sendCommand:async(_,method,event)=>{
+        actions.push(event.type);
+        if (event.type==='mousePressed') {
+          click(event);
+          if (actions.length%4===3) onMove((actions.length+1)/4);
+        }
+      }},
+    scripting:{executeScript:async({func,args=[]})=>[{
+      documentId,result:runInContext('('+func.toString()+')',ctx)(...args)
+    }]}
+  };
+  const worker=createContext({chrome,URL,importScripts:()=>runInContext(source('sites'),worker)});
+  runInContext(source('background'),worker);
+  const command=request=>worker.boardOperation(request);
+  const {runner}=runnerFixture(page,search,{onMessage:{addListener:fn=>notify=fn},command});
+  function change(url,reload=false) {
+    ctx.location.href=url;
+    updated(1,{status:'loading'});
+    updated(1,{url});
+    if (reload) documentId='doc-2';
+    updated(1,{status:'complete'});
+  }
+  async function poll() {
+    await runner.sync();
+    await settle();
+  }
+  runInContext('paused=false',runner);
+  return {change,poll,actions,connections,command};
+}
+
+test('One Ctrl hold plays six alternating analysis plies with one debugger attachment until real reload',async()=>{
+  const base='https://lichess.org/analysis';
+  const page=lichessFixture(base);
+  const {ctx,board,key,load}=page;
+  ctx.site={analysis:{node:{fen:board.fen}}};
+  const line=['e2e4','c7c5','g1f3','d7d6','d2d4','c5d4','f3d4'];
+  const turns=[];
+  const session=lichessSession(page,async game=>{
+    turns.push(game.turn());
+    return {uci:line[turns.length-1]};
+  },ply=>{
+    load(replay(line.slice(0,ply)));
+    ctx.site.analysis.node.fen=board.fen;
+    session.change(base+'/standard/'+board.fen.replaceAll(' ','_')+'#'+ply);
+  });
+  const {poll,connections,actions,command}=session;
+  await poll();
+  key('keydown');
+  ctx.time+=400;
+  for (let ply=1;ply<=6;ply++) {
+    await poll();
+    assert.equal(actions.length,ply*4);
+    assert.deepEqual(actions.slice(-4),['mousePressed','mouseReleased','mousePressed','mouseReleased']);
+    assert.deepEqual(connections,['attach']);
+  }
+  key('keyup');
+  await poll();
+  await poll();
+  assert.deepEqual(turns,['w','b','w','b','w','b','w']);
+  assert.equal(actions.length,24);
+  const stale={tabId:1,url:base,point:{x:1,y:1},op:'mouse'};
+  await assert.rejects(command({...stale,type:'mousePressed'}));
+  await assert.rejects(command({...stale,type:'mouseReleased'}));
+  assert.equal(await command({op:'board',tabId:1,url:base,data:{type:'position'}}),false);
+  assert.deepEqual(connections,['attach']);
+  session.change(ctx.location.href,true);
+  await settle();
+  assert.deepEqual(connections,['attach','detach']);
+});
+
+test('Held Ctrl follows an instant puzzle reply and a replaced training board, even across a blank frame',async()=>{
+  const base='https://lichess.org/training/';
+  const page=lichessFixture(base+'first');
+  const {ctx,board,key,load,message}=page;
+  const query=ctx.document.querySelectorAll;
+  let missing=false;
+  ctx.document.querySelectorAll=s=>missing && s==='cg-board'?[]:query(s);
+  const moves=['e2e4','g1f3','d7d5'];
+  const turns=[];
+  const session=lichessSession(page,async game=>{
+    turns.push(game.turn());
+    return {uci:moves[turns.length-1]};
+  },ply=>{
+    if (ply===1) {
+      load(replay(['e4','e5']));
+      board.lastMove=[12,28];
+    }
+    if (ply===2) {
+      session.change(base+'next');
+      missing=true;
+    }
+  });
+  await session.poll();
+  key('keydown');
+  ctx.time+=400;
+  await session.poll();
+  await session.poll();
+  assert.equal(session.actions.length,8);
+  await session.poll();
+  assert.equal(message().ready,false);
+  missing=false;
+  board.pieces=[];
+  await session.poll();
+  assert.equal(session.actions.length,8);
+  board.flipped=true;
+  load(replay(['d4']));
+  board.lastMove=[51,35];
+  await session.poll();
+  assert.deepEqual(turns,['w','w','b']);
+  assert.equal(session.actions.length,12);
+  assert.deepEqual(session.connections,['attach']);
+  key('keyup');
+  await session.poll();
+  assert.equal(session.actions.length,12);
+});
+
+test('A training transition honours Ctrl release, Esc, loss of focus and a change of mode',()=>{
+  for (const action of ['release','escape','blur','mode','disabled']) {
+    const {ctx,key,message}=lichessFixture('https://lichess.org/training/first');
+    message();
+    key('keydown');
+    ctx.time+=400;
+    assert.equal(message().ready,true);
+    ctx.location.href='https://lichess.org/training/next';
+    const query=ctx.document.querySelectorAll;
+    ctx.document.querySelectorAll=()=>[];
+    assert.equal(message().holding,true);
+    if (action==='release') key('keyup');
+    if (action==='escape') key('keydown','Escape');
+    if (action==='blur') ctx.document.hasFocus=()=>false;
+    if (action==='mode') ctx.location.href='https://lichess.org/analysis';
+    if (action==='disabled') message('position',{enabled:false});
+    ctx.document.querySelectorAll=query;
+    assert.equal(message().ready,false);
+    ctx.document.hasFocus=()=>true;
+    assert.equal(message().holding,false);
+  }
 });
 
 test('Lichess training uses the pre-puzzle PGN, updates on the next task and ignores stale requests',()=>{

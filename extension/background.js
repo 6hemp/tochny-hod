@@ -6,6 +6,8 @@ const panelURL = chrome.runtime.getURL('panel.html');
 const runnerURL = panelURL + '?runner=1';
 let lifecycle = Promise.resolve();
 let ownedTab;
+let pressedMouse;
+const seriesDocuments = new Map();
 let sessionGeneration = 0;
 const views = new Set();
 let keepRunning = false;
@@ -14,6 +16,7 @@ async function detach() {
   sessionGeneration++;
   const tabId = ownedTab;
   ownedTab = undefined;
+  pressedMouse = undefined;
   if (tabId != null) await chrome.debugger.detach({tabId}).catch(() => {});
 }
 
@@ -88,14 +91,30 @@ function readLichessBoard(url) {
 
 async function sendBoard(tab, page, data) {
   let metadata;
+  let target = {frameId:0};
   if (['position','prepare','destination'].includes(data.type)) {
     const [frame] = await chrome.scripting.executeScript({
       target:{tabId:tab.id},world:'MAIN',
       func:page.site === 'lichess' ? readLichessBoard : readChessBoard,args:[tab.url]
     });
+    if (frame?.documentId && page.series) {
+      const previous = seriesDocuments.get(tab.id);
+      if (previous && previous !== frame.documentId) {
+        invalidate(tab.id);
+        return false;
+      }
+      if (data.type === 'position') seriesDocuments.set(tab.id,frame.documentId);
+      target = {documentId:frame.documentId};
+    }
     metadata = frame?.result;
   }
-  return chrome.tabs.sendMessage(tab.id,{...data,pageUrl:tab.url,metadata},{frameId:0});
+  return chrome.tabs.sendMessage(tab.id,{...data,pageUrl:tab.url,metadata},target);
+}
+
+async function sameDocument(tabId,documentId) {
+  if (!documentId || seriesDocuments.get(tabId) !== documentId) return false;
+  const [frame] = await chrome.scripting.executeScript({target:{tabId},func:()=>true});
+  return frame?.documentId === documentId && seriesDocuments.get(tabId) === documentId;
 }
 async function activeTab() {
   const [tab] = await chrome.tabs.query({active:true,lastFocusedWindow:true});
@@ -113,8 +132,22 @@ async function boardOperation({op,tabId,url,data,type,point}) {
   }
   const tab = await activeTab();
   const page = chessPage(tab?.url);
-  if (!page || tab.id !== tabId || (url && tab.url !== url)) throw Error('Вкладка с доской изменилась.');
-  if (['attach','mouse'].includes(op) && (!page.input || tab.url !== url)) {
+  if (!page || tab.id !== tabId) throw Error('Вкладка с доской изменилась.');
+  if (url && tab.url !== url) {
+    const sameSeries = page.series && page.series === chessPage(url)?.series;
+    // History can advance between the tab query and the board read. Poll again
+    // without injecting into a stale URL or clearing an ongoing hold.
+    if (sameSeries && (op === 'board' || op === 'inject')) return false;
+    // Chessground can update history on mouse-down. Complete that exact pair
+    // only in the same document. Never start a press at a changed URL.
+    const press = pressedMouse;
+    if (!sameSeries || op !== 'mouse' || type !== 'mouseReleased' ||
+        press?.url !== url || press.x !== point?.x || press.y !== point?.y ||
+        !await sameDocument(tabId,press.documentId) || press !== pressedMouse) {
+      throw Error('Вкладка с доской изменилась.');
+    }
+  }
+  if (['attach','mouse'].includes(op) && (!page.input || !url)) {
     throw Error('На этой странице ввод отключён.');
   }
   if (op === 'inject') {
@@ -136,6 +169,7 @@ async function boardOperation({op,tabId,url,data,type,point}) {
   }
   if (op === 'mouse' && ownedTab === tabId && ['mousePressed','mouseReleased'].includes(type) &&
       Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+    pressedMouse = type === 'mousePressed' ? {url,x:point.x,y:point.y,documentId:seriesDocuments.get(tabId)} : undefined;
     await chrome.debugger.sendCommand({tabId},'Input.dispatchMouseEvent',{
       type,x:point.x,y:point.y,button:'left',clickCount:1,modifiers:point.modifiers === 2 ? 2 : 0
     });
@@ -155,15 +189,32 @@ chrome.runtime.onMessage.addListener((message,sender,reply) => {
 });
 
 function invalidate(tabId) {
+  seriesDocuments.delete(tabId);
   if (ownedTab === tabId) void detach();
   chrome.runtime.sendMessage({target:'runner-invalidated',tabId}).catch(() => {});
 }
 chrome.tabs.onUpdated.addListener((id,change) => {
-  if (change.status === 'loading' || (change.url && !chessPage(change.url))) invalidate(id);
+  const documentId = seriesDocuments.get(id);
+  if (change.url) {
+    const page = chessPage(change.url);
+    if (!page || (documentId && !page.series)) return invalidate(id);
+  }
+  if (!documentId) {
+    if (change.status === 'loading') invalidate(id);
+    return;
+  }
+  // A history update can also report loading. Check the actual top document
+  // after navigation even if polling is paused or the tab is in the background.
+  if (change.status === 'complete') {
+    sameDocument(id,documentId).catch(() => false).then(same => {
+      if (!same && seriesDocuments.get(id) === documentId) invalidate(id);
+    });
+  }
 });
 chrome.tabs.onRemoved.addListener(invalidate);
 chrome.debugger.onDetach.addListener(({tabId}) => {
   if (ownedTab !== tabId) return;
   ownedTab = undefined;
+  pressedMouse = undefined;
   chrome.runtime.sendMessage({target:'runner-detached',tabId}).catch(() => {});
 });

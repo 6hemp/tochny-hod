@@ -11,15 +11,17 @@
     board = adapter.board;
     return state;
   }
-  let activeGame, heldSince, pressedPosition, queuedPosition, pending, consumed, displayedKey;
+  let activeGame, activeSeries, heldSince, pressedPosition, queuedPosition, pending, consumed, displayedKey;
   let retryAfter = 0;
   let notice = '';
   const holdDelay = 300;
   const stamp = state => [state.id,state.ply,state.pieces,chessCom || state.freeMoves ? state.fen || state.turn : ''].join(':');
   const acceptsInput = state => state.freeMoves || (state.kind === 'game' && !state.reviewing);
   const release = () => { heldSince = pressedPosition = undefined; };
-  const cancel = () => { release(); queuedPosition = pending = undefined; };
-  const stop = () => { activeGame = undefined; clearTimeout(lease); cancel(); };
+  const clearRequest = () => { pressedPosition = queuedPosition = pending = undefined; };
+  const cancel = () => { heldSince = undefined; clearRequest(); };
+  const stop = () => { activeGame = activeSeries = undefined; clearTimeout(lease); cancel(); };
+  const holding = () => heldSince != null && performance.now()-heldSince >= holdDelay;
   const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
   const promotionMenu = adapter.menu;
   function usable() {
@@ -36,7 +38,7 @@
     return onGame(state) && !adapter.busy();
   }
   function requested(state) {
-    return queuedPosition === stamp(state) || (heldSince != null && performance.now()-heldSince >= holdDelay);
+    return queuedPosition === stamp(state) || holding();
   }
   function ready(key,state) {
     return !pending && displayedKey === key && available(state) && requested(state) && consumed !== stamp(state);
@@ -197,9 +199,18 @@
       consumed = undefined;
       notice = '';
     }
-    if (message.enabled && acceptsInput(state)) {
-      if (activeGame !== state.id) cancel();
-      activeGame = state.id;
+    const series = state.kind === 'analysis' || state.kind === 'missing' ? chessPage(location.href)?.series : undefined;
+    const continuing = series && series === activeSeries && holding() && usable();
+    const waiting = continuing && (state.kind === 'missing' || (state.kind === 'analysis' && !state.pieces));
+    if (message.enabled && (acceptsInput(state) || waiting)) {
+      if (activeGame !== state.id || activeSeries !== series || waiting) {
+        // Only the physical hold can span a board replacement. Never carry a
+        // queued tap, a partially completed click pair or the old coordinates.
+        if (continuing) clearRequest();
+        else cancel();
+      }
+      activeGame = waiting ? undefined : state.id;
+      activeSeries = series;
       clearTimeout(lease);
       lease = setTimeout(stop,1800);
     } else stop();
