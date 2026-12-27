@@ -26,10 +26,8 @@ async function bridge(op,args = {}) {
   if (!result?.ok) throw Error(result?.error || 'Фоновое подключение недоступно.');
   return result.value;
 }
-const activeTab = async () => runner ? bridge('active') :
-  (await chrome.tabs.query({active:true,currentWindow:true}))[0];
-const boardMessage = (tabId,data) => runner ? bridge('board',{tabId,data}) : chrome.tabs.sendMessage(tabId,data);
-const runsHere = () => runner ? prefs.background === 'true' : !popup && prefs.background !== 'true';
+const activeTab = () => bridge('active');
+const boardMessage = (tabId,data) => bridge('board',{tabId,data});
 const duration = $('duration'), input = $('limit');
 const presets = {
   time: [[100,200,400], [750,1000,1500], [2000,4000,10000]],
@@ -79,7 +77,7 @@ function showLimit() {
 renderPresets();
 $('arrows').checked = prefs.arrows !== 'false';
 
-let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
+let paused = prefs.paused === 'true', currentTab, currentKey, lastState, arrow, analysis, previous, previousId;
 let attached, detaching, inputError = '';
 let candidate, boardNotice = '', playable = false;
 $('shortcut').checked = prefs.holdCtrl === 'true';
@@ -100,7 +98,7 @@ $('shortcut').onchange = () => {
 function disconnect() {
   const target = attached;
   attached = undefined;
-  if (target) detaching = (runner ? bridge('detach',target) : chrome.debugger.detach(target)).catch(() => {});
+  if (target) detaching = bridge('detach',target).catch(() => {});
 }
 function disableInput(text) {
   inputError = text;
@@ -115,7 +113,6 @@ function onDetach(source) {
     disableInput('Chrome отключил отладчик. Ввод остановлен.');
   }
 }
-if (!runner) chrome.debugger.onDetach.addListener(onDetach);
 
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -124,31 +121,29 @@ async function clickSquare(target, point, modifiers = 0) {
   const {x,y} = point;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   for (const type of ['mousePressed','mouseReleased']) {
-    if (runner) await bridge('mouse',{...target,type,point:{x,y,modifiers}});
-    else await chrome.debugger.sendCommand(target,'Input.dispatchMouseEvent',{
-      type,x,y,button:'left',clickCount:1,modifiers
-    });
+    await bridge('mouse',{...target,type,point:{x,y,modifiers}});
   }
 }
 async function playRequested(tab, key, round) {
-  const valid = () => runsHere() && round === generation && !paused && currentTab === tab.id && currentKey === key &&
+  const valid = () => runner && round === generation && !paused && currentTab === tab.id && currentKey === key &&
     $('shortcut').checked && playable && candidate;
   if (!valid()) return;
   const stillActive = async () => {
-    const active = runner ? await activeTab() : await chrome.tabs.get(tab.id);
+    const active = await activeTab();
     return valid() && active?.id === tab.id && active.active && active.url === tab.url && active.url.startsWith('https://lichess.org/');
   };
   try {
+    if (attached && attached.tabId !== tab.id) disconnect();
     if (!attached) {
       await detaching;
       if (!await stillActive()) return;
       const target = {tabId:tab.id};
-      if (runner) await bridge('attach',target);
-      else await chrome.debugger.attach(target,'1.3');
+      await bridge('attach',target);
       attached = target;
       await delay(180);
     }
-    if (attached?.tabId !== tab.id || !await stillActive()) return disconnect();
+    if (!await stillActive()) return;
+    if (attached?.tabId !== tab.id) return;
     const target = attached;
     const uci = candidate.uci;
     const ask = type => boardMessage(tab.id,{type,key,uci});
@@ -178,8 +173,9 @@ async function playRequested(tab, key, round) {
       await ask('finish').catch(() => {});
     }
   } catch {
-    if (valid()) disableInput('Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.');
-    else disconnect();
+    if (await stillActive().catch(() => false)) {
+      disableInput('Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.');
+    }
   }
 }
 
@@ -191,7 +187,6 @@ function cancel() {
   currentKey = arrow = candidate = undefined;
   playable = false;
   boardNotice = '';
-  $('single').hidden = true;
   controls();
 }
 function reset() {
@@ -209,7 +204,7 @@ function message(title, details = '', context = 'Ожидание', turn = '') {
   $('message').hidden = false;
 }
 
-function analyse(state) {
+function analyse(state, refreshing = false) {
   if (state.kind === 'variant') return message('Другой вариант шахмат','Движок рассчитан на стандартные правила.');
   if (state.kind === 'over') return message('Партия завершена', 'Перейдите на доску анализа, чтобы разобрать варианты.');
   if (state.kind === 'hidden') return message('Вкладка неактивна');
@@ -223,7 +218,6 @@ function analyse(state) {
     game = matchBoard(state, previous);
     if (!game) return message(state.pieces ? 'Не определена очередь хода' : 'Обновляю доску…',state.pieces ? 'Проверьте видимость списка ходов.' : '',context);
     previous = game;
-    $('single').hidden = !!state.reviewing;
   } else {
     if (!state.fen) return message('Не вижу позицию','Под доской откройте вкладку FEN / PGN.',context);
     try { game = position(state.fen); }
@@ -235,7 +229,8 @@ function analyse(state) {
   if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
   playable = live && !state.reviewing && game.turn() === state.color;
   if (live && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
-  message('Ищу лучший ход…','',context,turn);
+  if (refreshing && arrow && !$('move').hidden) set('detail','Пересчитываю…');
+  else message('Ищу лучший ход…','',context,turn);
   const { signal } = analysis = new AbortController();
   search(game, limit, signal, ({depth, score}) => {
     set('detail','Глубина ' + depth + (limit.depth ? ' из ' + limit.depth : '') + '  ·  За белых ' + score);
@@ -261,16 +256,15 @@ function analyse(state) {
 
 let busy = false, generation = 0;
 async function sync() {
-  if (busy || paused || !runsHere()) return;
+  if (busy || paused || !runner) return;
   busy = true;
   const round = generation;
   try {
     const tab = await activeTab();
     if (round !== generation) return;
-    if (currentTab !== tab?.id) { reset(); currentTab = tab?.id; }
+    if (currentTab !== tab?.id) { cancel(); lastState = previous = previousId = undefined; currentTab = tab?.id; }
     if (!tab?.url?.startsWith('https://lichess.org/')) {
       if (currentKey !== 'outside') {
-        disconnect();
         cancel();
         currentKey = 'outside';
         message('Откройте Lichess','Откройте партию или доску анализа.');
@@ -285,8 +279,7 @@ async function sync() {
     try { response = await boardMessage(tab.id,request); }
     catch {
       if (round !== generation) return;
-      if (runner) await bridge('inject',{tabId:tab.id});
-      else await chrome.scripting.executeScript({target:{tabId:tab.id},files:['board.js']});
+      await bridge('inject',{tabId:tab.id});
       response = await boardMessage(tab.id,request);
     }
     const {state,key} = response;
@@ -294,18 +287,18 @@ async function sync() {
     boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
     controls();
     // Keep the session across moves and Ctrl releases to avoid banner flicker.
-    if (!$('shortcut').checked || !['game','hidden'].includes(state.kind)) disconnect();
+    if (!$('shortcut').checked) disconnect();
     if (currentKey === key) {
       if (response.ready && request.enabled && candidate) await playRequested(tab,key,round);
       return;
     }
     cancel();
     currentKey = key;
+    lastState = state;
     analyse(state);
   } catch {
     if (round !== generation) return;
     if (currentKey !== 'other') {
-      disconnect();
       cancel();
       currentKey = 'other';
       message('Не удалось подключиться','Проверьте доступ расширения к lichess.org и обновите вкладку с партией.');
@@ -316,28 +309,37 @@ async function sync() {
   }
 }
 
-function restart(keepDebugger = false) {
+function refreshLimit() {
+  if (!runner || paused || !lastState || !currentKey?.startsWith('{')) return;
   generation++;
-  if (keepDebugger) cancel();
-  else reset();
-  if (paused) message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.', 'Пауза');
-  else sync();
+  analysis?.abort();
+  analyse(lastState,true);
+  publish();
+}
+function restart() {
+  generation++;
+  reset();
+  lastState = undefined;
+  if (!paused) sync();
+}
+function showPause() {
+  paused = prefs.paused === 'true';
+  set('pause',paused ? 'Продолжить' : 'Пауза');
 }
 $('pause').onclick = () => {
-  paused = !paused;
-  set('pause',paused ? 'Продолжить' : 'Пауза');
-  restart(!paused);
+  prefs.paused = String(!paused);
+  showPause();
 };
 for (const radio of modes) radio.onchange = () => {
   mode = radio.value;
   prefs.mode = mode;
   renderPresets();
-  restart(true);
+  refreshLimit();
 };
 duration.onchange = () => {
   prefs[mode === 'depth' ? 'depthPreset' : 'duration'] = duration.value;
   showLimit();
-  restart(true);
+  refreshLimit();
   if (!$('limitSettings').hidden) { input.focus(); input.select(); }
 };
 function applyLimit() {
@@ -351,7 +353,7 @@ function applyLimit() {
   const changed = limit.depth !== next.depth || limit.milliseconds !== next.milliseconds;
   prefs[depth ? 'depth' : 'seconds'] = input.value.trim();
   showLimit();
-  if (changed) restart(true);
+  if (changed) refreshLimit();
 }
 input.onchange = applyLimit;
 input.onkeydown = e => {
@@ -363,56 +365,56 @@ const resultFields = ['context','turn','message','detail','from','to','san','dep
 function publish() {
   const view = JSON.stringify({
     fields:resultFields.map(id => $(id).textContent),
-    hidden:['move','message','variation','single'].map(id => $(id).hidden)
+    hidden:['move','message','variation'].map(id => $(id).hidden)
   });
   if (prefs.backgroundView !== view) prefs.backgroundView = view;
 }
 
 function showBackgroundView() {
-  if (runner || popup || prefs.background !== 'true' || !prefs.backgroundView) return;
+  if (runner || !prefs.backgroundView) return;
   const view = JSON.parse(prefs.backgroundView);
   resultFields.forEach((id,index) => set(id,view.fields[index]));
-  ['move','message','variation','single'].forEach((id,index) => { $(id).hidden = view.hidden[index]; });
+  ['move','message','variation'].forEach((id,index) => { $(id).hidden = view.hidden[index]; });
   $('context').classList.toggle('live',!!$('turn').textContent);
 }
 
 function showRunMode() {
   const enabled = prefs.background === 'true';
   backgroundToggle.checked = enabled;
-  $('pause').hidden = enabled && !runner;
-  if (popup) $('single').hidden = false;
-  set('runStatus',enabled ? 'Анализ продолжится после закрытия окна.' : '');
+  set('runStatus',enabled ? 'Фоновый режим включён.' : '');
   showBackgroundView();
 }
 
-async function setBackground(enabled) {
-  backgroundToggle.disabled = true;
-  if (enabled && prefs.background !== 'true') delete prefs.backgroundView;
-  prefs.background = String(enabled);
-  if (enabled && !runner) { generation++; reset(); }
-  showRunMode();
-  try {
-    await detaching;
-    const result = await chrome.runtime.sendMessage({target:'background-settings',enabled});
-    if (!result?.ok) throw Error(result?.error);
-  } catch {
-    prefs.background = 'false';
-    showRunMode();
-    set('runStatus','Не удалось переключить фоновый режим.');
-  } finally {
-    backgroundToggle.disabled = false;
-    if (runsHere()) restart();
-  }
+let port;
+function connectView() {
+  port = chrome.runtime.connect({name:'chess-view'});
+  port.onMessage.addListener(result => {
+    if (!result?.ok) set('runStatus','Не удалось запустить анализ.');
+  });
+  port.onDisconnect.addListener(() => setTimeout(connectView,400));
+  port.postMessage({enabled:prefs.background === 'true'});
 }
-backgroundToggle.onchange = () => setBackground(backgroundToggle.checked);
+backgroundToggle.onchange = () => {
+  prefs.background = String(backgroundToggle.checked);
+  showRunMode();
+  port?.postMessage({enabled:backgroundToggle.checked});
+};
 
 window.addEventListener('storage',e => {
   if (e.key === 'backgroundView') return showBackgroundView();
-  if (e.key === 'background') {
-    generation++;
-    reset();
-    showRunMode();
-    if (runsHere()) restart();
+  if (e.key === 'background') return showRunMode();
+  if (e.key === 'paused') {
+    showPause();
+    if (runner) {
+      if (paused) {
+        generation++;
+        cancel();
+        message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.','Пауза');
+        publish();
+      } else {
+        sync();
+      }
+    }
     return;
   }
   if (!['mode','duration','depthPreset','seconds','depth','arrows','holdCtrl'].includes(e.key)) return;
@@ -422,26 +424,32 @@ window.addEventListener('storage',e => {
   $('shortcut').checked = prefs.holdCtrl === 'true';
   if (!$('shortcut').checked) disconnect();
   controls();
-  if (runsHere() && !['arrows','holdCtrl'].includes(e.key)) restart(true);
+  if (runner && !['arrows','holdCtrl'].includes(e.key)) refreshLimit();
 });
 
 if (runner) {
   chrome.runtime.onMessage.addListener((msg,sender) => {
-    if (sender.id !== chrome.runtime.id || msg?.tabId !== currentTab) return;
-    if (msg.target === 'runner-invalidated') restart();
+    if (sender.id !== chrome.runtime.id) return;
+    if (msg?.target === 'runner-invalidated') {
+      if (msg.tabId === currentTab) restart();
+      else if (msg.tabId === attached?.tabId) attached = undefined;
+    }
     if (msg.target === 'runner-detached') onDetach(msg);
-  });
-} else if (!popup) {
-  chrome.tabs.onActivated.addListener(() => { if (runsHere()) restart(); });
-  chrome.tabs.onUpdated.addListener((id, change) => {
-    if (runsHere() && id === currentTab &&
-        (change.status === 'loading' || (change.url && !change.url.startsWith('https://lichess.org/')))) restart();
   });
 }
 
 window.addEventListener('pagehide',reset);
-showRunMode();
 controls();
-if (!runner && backgroundToggle.checked) void setBackground(true);
-sync();
-if (!popup) setInterval(sync,250);
+showRunMode();
+showPause();
+$('single').hidden = false;
+if (runner) {
+  if (paused) {
+    message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.','Пауза');
+    publish();
+  }
+  sync();
+  setInterval(sync,250);
+} else {
+  connectView();
+}

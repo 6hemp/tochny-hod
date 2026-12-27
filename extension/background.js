@@ -5,6 +5,8 @@ const runnerURL = panelURL + '?runner=1';
 let lifecycle = Promise.resolve();
 let ownedTab;
 let sessionGeneration = 0;
+const views = new Set();
+let keepRunning = false;
 
 async function detach() {
   sessionGeneration++;
@@ -28,12 +30,28 @@ async function configure(enabled) {
     await detach();
   }
 }
+function reconcile() {
+  lifecycle = lifecycle.catch(() => {}).then(() => configure(keepRunning || views.size > 0));
+  return lifecycle;
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'chess-view' || ![panelURL,panelURL+'?popup=1'].includes(port.sender?.url)) return;
+  views.add(port);
+  port.onMessage.addListener(({enabled}) => {
+    keepRunning = enabled === true;
+    reconcile().then(() => port.postMessage({ok:true}),error => port.postMessage({ok:false,error:error.message})).catch(() => {});
+  });
+  port.onDisconnect.addListener(() => {
+    views.delete(port);
+    // Let Chrome open the side panel before tearing down the shared engine.
+    setTimeout(() => { void reconcile().catch(console.error); },600);
+  });
+});
 
 const isLichess = url => url?.startsWith('https://lichess.org/');
 async function activeTab() {
-  const window = await chrome.windows.getLastFocused();
-  if (!window.focused) return;
-  const [tab] = await chrome.tabs.query({active:true, windowId:window.id});
+  const [tab] = await chrome.tabs.query({active:true,lastFocusedWindow:true});
   return tab;
 }
 
@@ -75,9 +93,7 @@ async function boardOperation({op,tabId,data,type,point}) {
 chrome.runtime.onMessage.addListener((message,sender,reply) => {
   if (sender.id !== chrome.runtime.id) return;
   let task;
-  if (message?.target === 'background-settings' && [panelURL,panelURL+'?popup=1'].includes(sender.url)) {
-    task = lifecycle = lifecycle.catch(() => {}).then(() => configure(message.enabled === true));
-  } else if (message?.target === 'background-chess' && sender.url === runnerURL) {
+  if (message?.target === 'background-chess' && sender.url === runnerURL) {
     task = boardOperation(message);
   } else return;
   task.then(value => reply({ok:true,value}),error => reply({ok:false,error:error.message}));

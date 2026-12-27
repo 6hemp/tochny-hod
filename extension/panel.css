@@ -11,7 +11,8 @@ button,input,select { color:inherit; font:inherit }
 button,select,input[type="checkbox"] { cursor:pointer }
 .popup { width:330px; padding:14px 18px }
 .popup header { margin-bottom:8px }
-.popup .status,.popup #answer,.popup #variation,.popup #variation[hidden] { display:none !important }
+.popup #answer { height:155px }
+.popup #variation { height:58px }
 .popup .settings { margin-top:10px }
 .run-controls { margin-bottom:9px }
 .run-controls .row { min-height:40px }
