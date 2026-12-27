@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {position,matchBoard,replay,moveInfo,scoreText} from '../extension/chess-core.js';
+import {parseLimit} from '../extension/engine.js';
+
+test('Time accepts seconds in either locale and rejects malformed limits',()=>{
+  for (const [seconds,ms] of [['0,01',10],['.1',100],['0.75',750],[' 1,235 ',1235],['120',120000]]) {
+    assert.deepEqual(parseLimit('custom',seconds),{milliseconds:ms});
+  }
+  for (const value of ['','0','0,001','121','-1','1e1','0.0012','4\ngo infinite','NaN']) {
+    assert.equal(parseLimit('custom',value),null);
+  }
+  assert.deepEqual(parseLimit('depth','12'),{depth:12,milliseconds:60000});
+  for (const value of ['','31','2.1','-1','0','1,5']) assert.equal(parseLimit('depth',value),null);
+});
 
 const id = 'aBC34567';
 test('Recover a board with no player or opponent metadata', () => {

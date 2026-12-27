@@ -11,6 +11,8 @@ export async function launch() {
     const data = JSON.parse(message);
     if (data.id) {
       const pair = calls.get(data.id);
+      if (!pair) return;
+      clearTimeout(pair.timeout);
       if (data.error) pair.reject(Error(data.error.message));
       else pair.resolve(data.result);
       calls.delete(data.id);
@@ -22,7 +24,11 @@ export async function launch() {
     function send(method,params={}) {
       const id = ++index;
       return new Promise((resolve,reject) => {
-        calls.set(id,{resolve,reject});
+        const timeout = setTimeout(() => {
+          calls.delete(id);
+          reject(Error('Chrome timed out: '+method+' '+(params.expression || '')));
+        },15000);
+        calls.set(id,{resolve,reject,timeout});
         cdp.send('Target.sendMessageToTarget',{sessionId, message:JSON.stringify({id,method,params})}).catch(reject);
       });
     }

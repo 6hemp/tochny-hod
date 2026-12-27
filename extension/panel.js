@@ -1,10 +1,27 @@
 import { position, matchBoard } from './chess-core.js';
-import { search } from './engine.js';
+import { search, parseLimit } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const set = (id, value) => { $(id).textContent = value; };
 const prefs = localStorage;
-$('duration').value = prefs.duration || '1500';
+const duration = $('duration'), input = $('limit');
+duration.value = prefs.duration || '1500';
+if (!duration.value) duration.value = '1500';
+let limit;
+function showLimit() {
+  const depth = duration.value === 'depth';
+  const custom = duration.value === 'custom';
+  $('limitSettings').hidden = !(depth || custom);
+  set('limitLabel',depth ? 'Глубина' : 'Время, с');
+  input.inputMode = depth ? 'numeric' : 'decimal';
+  const saved = depth ? prefs.depth : prefs.seconds;
+  const raw = depth || custom ? (parseLimit(duration.value,saved) ? saved : depth ? '16' : '1,5') : Number(duration.value)/1000;
+  limit = parseLimit(duration.value,raw);
+  input.value = String(depth ? limit.depth : limit.milliseconds / 1000).replace('.',',');
+  input.removeAttribute('aria-invalid');
+  set('limitHelp', depth ? 'От 1 до 30 полуходов. До 60 с на позицию.' : 'От 0,01 до 120 с. Например, 0,35.');
+}
+showLimit();
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
@@ -19,7 +36,7 @@ function controls() {
   if (enabled && !keyboard) text = 'Включите в Lichess ввод ходов с клавиатуры и обновите вкладку с партией.';
   else if (enabled) text = inputError || boardNotice || (holding
     ? (playable ? 'Ctrl зажат. Сыграю, когда ход будет готов.' : 'Ctrl зажат. Жду своей очереди.')
-    : 'Удерживайте Ctrl на странице партии для автоматических ходов.');
+    : 'Нажмите Ctrl для одного хода. Удерживайте для серии.');
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
@@ -51,7 +68,7 @@ chrome.debugger.onDetach.addListener(source => {
 
 // Only the side panel can issue this fixed keyboard command. The page never
 // chooses a debugger target, method or parameters.
-async function playHeld(tab, key, round) {
+async function playRequested(tab, key, round) {
   const valid = () => round === generation && !paused && currentTab === tab.id && currentKey === key &&
     $('shortcut').checked && playable && candidate;
   if (!valid()) return;
@@ -70,7 +87,7 @@ async function playHeld(tab, key, round) {
     const prepared = await chrome.tabs.sendMessage(tab.id,{type:'prepare',key,san:candidate.san});
     if (prepared && valid() && attached?.tabId === tab.id) {
       await chrome.debugger.sendCommand(attached,'Input.dispatchKeyEvent',{
-        type:'keyUp', key:'F24', code:'F24', windowsVirtualKeyCode:135, modifiers:2
+        type:'keyUp', key:'F24', code:'F24', windowsVirtualKeyCode:135, modifiers:holding ? 2 : 0
       });
     }
   } catch {
@@ -133,8 +150,8 @@ function analyse(state) {
   if (live && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
   message('Ищу лучший ход…','',context,turn);
   const { signal } = analysis = new AbortController();
-  search(game, Number($('duration').value), signal, ({depth, score}) => {
-    set('detail','Глубина ' + depth + '  ·  За белых ' + score);
+  search(game, limit, signal, ({depth, score}) => {
+    set('detail','Глубина ' + depth + (limit.depth ? ' из ' + limit.depth : '') + '  ·  За белых ' + score);
   }).then(result => {
     if (signal.aborted) return;
     arrow = result.uci;
@@ -143,7 +160,10 @@ function analyse(state) {
       controls();
     }
     for (const field of ['from','to','san','depth','score','line']) set(field,result[field] ?? '—');
-    set('detail',game.approximate ? 'Без истории ходов. Рокировка и взятие на проходе не учтены.' : '');
+    set('detail',[
+      limit.depth && result.depth < limit.depth ? 'Расчёт завершён до заданной глубины.' : '',
+      game.approximate ? 'Без истории ходов. Рокировка и взятие на проходе не учтены.' : ''
+    ].filter(Boolean).join(' '));
     $('move').hidden = $('variation').hidden = false;
     $('message').hidden = true;
     sync();
@@ -172,6 +192,7 @@ async function sync() {
     }
     const request = {
       type:'position', key:currentKey, enabled:$('shortcut').checked,
+      san:$('shortcut').checked ? candidate?.san : undefined,
       arrow:$('arrows').checked ? arrow : null
     };
     let response;
@@ -184,12 +205,12 @@ async function sync() {
     const {state,key} = response;
     if (round !== generation) return;
     keyboard = response.keyboard;
-    boardNotice = response.notice;
+    boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
     holding = response.holding;
     controls();
     if (!holding || !$('shortcut').checked) disconnect();
     if (currentKey === key) {
-      if (response.ready && request.enabled && candidate) await playHeld(tab,key,round);
+      if (response.ready && request.enabled && candidate) await playRequested(tab,key,round);
       return;
     }
     cancel();
@@ -217,7 +238,30 @@ $('pause').onclick = () => {
   set('pause',paused ? 'Продолжить' : 'Пауза');
   restart();
 };
-$('duration').onchange = () => { prefs.duration = $('duration').value; cancel(); sync(); };
+duration.onchange = () => {
+  prefs.duration = duration.value;
+  showLimit();
+  restart();
+  if (!$('limitSettings').hidden) { input.focus(); input.select(); }
+};
+function applyLimit() {
+  const next = parseLimit(duration.value,input.value);
+  const depth = duration.value === 'depth';
+  if (!next) {
+    input.setAttribute('aria-invalid','true');
+    set('limitHelp',depth ? 'Введите целое число от 1 до 30.' : 'Введите от 0,01 до 120 с, до трёх знаков после запятой.');
+    return;
+  }
+  const changed = limit.depth !== next.depth || limit.milliseconds !== next.milliseconds;
+  prefs[depth ? 'depth' : 'seconds'] = input.value.trim();
+  showLimit();
+  if (changed) restart();
+}
+input.onchange = applyLimit;
+input.onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); applyLimit(); }
+  if (e.key === 'Escape') { e.preventDefault(); showLimit(); input.select(); }
+};
 $('arrows').onchange = () => { prefs.arrows = $('arrows').checked; sync(); };
 chrome.tabs.onActivated.addListener(restart);
 chrome.tabs.onUpdated.addListener((id, change) => {

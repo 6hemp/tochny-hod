@@ -1,8 +1,21 @@
 import { moveInfo, scoreText } from './chess-core.js';
 
-export function search(game, milliseconds, signal, progress = () => {}) {
+export function parseLimit(mode, input) {
+  const raw = String(input).trim().replace(',', '.');
+  if (mode === 'depth') {
+    const depth = Number(raw);
+    if (!/^\d+$/.test(raw) || depth < 1 || depth > 30) return null;
+    return {depth, milliseconds:60000};
+  }
+  if (!/^(?:\d+|\d*\.\d{1,3})$/.test(raw)) return null;
+  const milliseconds = Math.round(Number(raw)*1000);
+  return milliseconds >= 10 && milliseconds <= 120000 ? {milliseconds} : null;
+}
+
+export function search(game, limit, signal, progress = () => {}) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
+    const {milliseconds, depth:target} = limit;
     const engine = new Worker('vendor/stockfish-19-lite-single.js');
     const timer = setTimeout(() => fail(Error('Движок не ответил вовремя. Повторите анализ.')), milliseconds + 12000);
     function close() {
@@ -21,7 +34,7 @@ export function search(game, milliseconds, signal, progress = () => {}) {
         engine.postMessage('isready');
       } else if (data === 'readyok') {
         engine.postMessage('position fen ' + game.fen());
-        engine.postMessage('go movetime ' + milliseconds);
+        engine.postMessage('go movetime ' + milliseconds + (target ? ' depth ' + target : ''));
       } else if (data.startsWith('info depth ')) {
         const info = data.match(/^info depth (\d+).* score (cp|mate) (-?\d+).* pv (.+)$/);
         if (!info) return;

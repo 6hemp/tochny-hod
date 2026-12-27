@@ -7,10 +7,13 @@
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   let overlay, expiry, lease, cachedInit, cachedGame;
   let activeGame, heldSince, suppressed = false, pending, consumed, displayedKey, notice = '';
+  let tapKey, queuedKey, hint;
+  const holdDelay = 300;
+  const validSan = san => typeof san === 'string' && /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san);
   const moveField = () => document.querySelector('.keyboard-move input.ready:not([disabled]):not([readonly])');
-  const release = () => { heldSince = pending = undefined; };
-  const cancel = () => { release(); suppressed = true; };
-  const stop = () => { activeGame = undefined; clearTimeout(lease); release(); };
+  const release = () => { heldSince = tapKey = undefined; };
+  const cancel = () => { release(); queuedKey = pending = undefined; suppressed = true; };
+  const stop = () => { activeGame = hint = undefined; clearTimeout(lease); cancel(); };
   const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
   function usable(field) {
     return field && !field.value && field.getClientRects().length && document.hasFocus() &&
@@ -28,8 +31,13 @@
   window.addEventListener('keydown', e => {
     if (!e.isTrusted) return;
     if (e.key !== 'Control' || !plain(e)) return cancel();
-    if (!e.repeat) suppressed = false;
+    if (e.repeat) return;
+    suppressed = false;
     hold();
+    if (heldSince == null || !usable(moveField()) || JSON.stringify(snapshot()) !== displayedKey) return;
+    tapKey = displayedKey;
+    // Let Lichess handle a short press directly via its normal keyup listener.
+    if (hint) moveField().focus({preventScroll:true});
   },true);
   // A pointer event also reports Ctrl if it was held before the panel connected.
   window.addEventListener('pointermove', e => {
@@ -40,29 +48,43 @@
 
   const stamp = state => [state.id,state.ply,state.pieces].join(':');
   function ready(key) {
-    return chrome.runtime?.id && activeGame && heldSince != null && performance.now()-heldSince >= 300 &&
+    const held = heldSince != null && performance.now()-heldSince >= holdDelay;
+    return chrome.runtime?.id && activeGame && (held || queuedKey === key) &&
       displayedKey === key && usable(moveField());
   }
-  // Fill the move only during the specific Chrome keyboard event requested by
-  // the panel. Nothing is left queued in the input if Ctrl is released early.
+  function submit(key, field, san) {
+    const state = snapshot();
+    if (!chrome.runtime?.id || !usable(field) || state.id !== activeGame || state.reviewing ||
+        !state.pieces || JSON.stringify(state) !== key || consumed === stamp(state)) return;
+    queuedKey = pending = tapKey = undefined;
+    const text = san.replace(/[+#]$/,'');
+    const played = consumed = stamp(state);
+    field.value = text;
+    notice = 'Жду обновления позиции…';
+    setTimeout(() => {
+      if (field.value === text) field.value = '';
+      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+    },1500);
+  }
   window.addEventListener('keyup', e => {
     if (!e.isTrusted) return;
-    if (e.key === 'Control') { suppressed = false; release(); return; }
+    if (e.key === 'Control') {
+      const key = tapKey;
+      const short = heldSince != null && performance.now()-heldSince < holdDelay;
+      suppressed = false;
+      release();
+      const field = moveField();
+      if (!key || key !== displayedKey || !plain(e) || !usable(field) || JSON.stringify(snapshot()) !== key) return;
+      if (hint && e.target === field) submit(key,field,hint);
+      else if (short && !notice) queuedKey = key;
+      return;
+    }
     if (e.key !== 'F24') return cancel();
     const job = pending;
     pending = undefined;
     if (!job || !plain(e) || !ready(job.key) || performance.now() > job.until ||
         e.target !== job.field || job.field !== moveField()) return;
-    const state = snapshot();
-    if (state.id !== activeGame || JSON.stringify(state) !== job.key || consumed === stamp(state)) return;
-    const text = job.san.replace(/[+#]$/,'');
-    const played = consumed = stamp(state);
-    job.field.value = text;
-    notice = 'Жду обновления позиции…';
-    setTimeout(() => {
-      if (job.field.value === text) job.field.value = '';
-      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
-    },1500);
+    submit(job.key,job.field,job.san);
   },true);
 
   // The page can contain private player IDs. Only read the board, side and moves.
@@ -227,7 +249,7 @@
     }
     if (message.type === 'prepare') {
       const field = moveField();
-      if (!ready(message.key) || !/^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(message.san)) return reply(false);
+      if (!ready(message.key) || !validSan(message.san)) return reply(false);
       field.focus({preventScroll:true});
       const state = snapshot();
       if (!ready(message.key) || document.activeElement !== field || state.id !== activeGame ||
@@ -238,7 +260,9 @@
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
+    if (key !== displayedKey) queuedKey = pending = tapKey = undefined;
     displayedKey = key;
+    hint = message.key === key && validSan(message.san) ? message.san : undefined;
     if (state.kind === 'game' && state.pieces && !state.reviewing && stamp(state) !== consumed) {
       consumed = undefined;
       notice = '';
@@ -252,7 +276,7 @@
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null,
+    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null, queued:queuedKey === key,
       ready:!!(state.pieces && ready(key) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);

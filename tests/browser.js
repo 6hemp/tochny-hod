@@ -29,7 +29,10 @@ try {
   await wait(panel,'!!document.querySelector("#duration")');
   assert.equal(await panel.evaluate('document.querySelectorAll("a:not(#keyboardSettings), footer").length'),0);
   assert.equal((await panel.evaluate('chrome.sidePanel.getPanelBehavior()')).openPanelOnActionClick,true);
-  await panel.evaluate('document.querySelector("#duration").value="400"');
+  const choose = value => panel.evaluate(`document.querySelector("#duration").value="${value}";document.querySelector("#duration").dispatchEvent(new Event("change"))`);
+  const enterLimit = value => panel.evaluate(`document.querySelector("#limit").value="${value}";document.querySelector("#limit").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}))`);
+  assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['100','200','400','750','1000','1500','2000','4000','10000','custom','depth']);
+  await choose('100');
   const site = await tab();
   let fixture;
   site.on(async event => {
@@ -59,9 +62,31 @@ try {
   await wait(panel,'!document.querySelector("#move").hidden && !document.querySelector("#san").textContent.endsWith("#")');
   await mkdir('test-results',{recursive:true});
   async function screenshot(name) {
+    if (!process.env.SCREENSHOTS) return;
     await writeFile('test-results/'+name+'.png',Buffer.from((await panel.send('Page.captureScreenshot')).data,'base64'));
   }
   await screenshot('hints');
+  await choose('depth');
+  await enterLimit('8');
+  await wait(panel,'!document.querySelector("#move").hidden && document.querySelector("#depth").textContent==="8"');
+  await screenshot('depth');
+  console.log('Chrome • target depth reached');
+  await enterLimit('2.5');
+  assert.equal(await panel.evaluate('document.querySelector("#limit").getAttribute("aria-invalid")'),'true');
+  assert.equal(await panel.evaluate('localStorage.depth'),'8');
+  await choose('custom');
+  await enterLimit('0,135');
+  await wait(panel,'!document.querySelector("#move").hidden');
+  console.log('Chrome • applied custom time',await panel.evaluate('localStorage.seconds'));
+  await panel.send('Page.reload');
+  await delay(350);
+  await wait(panel,'document.querySelector("#limit")?.value==="0,135" && document.querySelector("#duration").value==="custom" && !document.querySelector("#move").hidden');
+  await screenshot('custom');
+  await enterLimit('0.2');
+  assert.equal(await panel.evaluate('document.querySelector("#limit").value'),'0,2');
+  await choose('400');
+  await wait(site,'!!document.querySelector("svg[data-key]")');
+  console.log('Chrome • 9 presets, depth 8, invalid input, custom decimal and persistence');
   await panel.evaluate('document.querySelector("#pause").click()');
   await wait(site,'!document.querySelector("svg[data-key]")');
   await panel.evaluate('document.querySelector("#pause").click()');
@@ -110,6 +135,7 @@ try {
     document.querySelector('input').addEventListener('keyup', e=>{
       if(!e.isTrusted || !e.target.value) return;
       if(e.target.value.length===1) return; // still typing a move
+      window.lastKey=e.key;
       window.played.push(makeMove(e.target.value));
       e.target.value='';
     });
@@ -128,9 +154,18 @@ try {
   await screenshot('computer');
   await down(); await key('keyDown','c','KeyC',2); await key('keyUp','c','KeyC',2); await up();
   assert.deepEqual(await site.evaluate('window.played'),[]);
-  await panel.evaluate('document.querySelector("#duration").value="1500";document.querySelector("#duration").dispatchEvent(new Event("change"))');
+  await choose('1500');
   await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await delay(150);
+  await down(); await up();
+  await wait(panel,'document.querySelector("#playStatus").innerText.includes("один ход после расчёта")');
+  await key('keyDown','Escape','Escape'); await key('keyUp','Escape','Escape');
+  await wait(site,'!!document.querySelector("svg[data-key]")');
+  await delay(500);
+  assert.deepEqual(await site.evaluate('window.played'),[]);
+  console.log('Chrome • Esc cancels pending tap');
+  await choose('1000');
+  await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await down();
   await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
   await wait(site,'window.played.length===1');
@@ -145,10 +180,18 @@ try {
   await wait(site,'!!document.querySelector("svg[data-key]")');
   await delay(700);
   assert.equal(await site.evaluate('window.played.length'),2);
-  await down(); await delay(70); await up();
+  await site.evaluate('document.activeElement.blur()');
+  await key('keyDown','Control','ControlRight',2); await delay(70); await key('keyUp','Control','ControlRight');
+  await wait(site,'window.played.length===3');
   await delay(600);
-  assert.equal(await site.evaluate('window.played.length'),2);
-  await down(); await wait(site,'window.played.length===3'); await up();
+  assert.equal(await site.evaluate('window.played.length'),3);
+  assert.equal(await site.evaluate('window.lastKey'),'Control');
+  await site.evaluate('window.reply()');
+  await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
+  await down(); await up();
+  await wait(panel,'document.querySelector("#playStatus").innerText.includes("один ход после расчёта")');
+  await wait(site,'window.played.length===4');
+  assert.equal(await site.evaluate('window.lastKey'),'F24');
   await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
   await down();
   await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
@@ -157,10 +200,10 @@ try {
   await up();
   await wait(site,'!!document.querySelector("svg[data-key]")');
   await delay(600);
-  assert.equal(await site.evaluate('window.played.length'),3);
+  assert.equal(await site.evaluate('window.played.length'),4);
   await site.evaluate('document.querySelector("input").value="a"');
   await down(); await delay(700); await up();
-  assert.equal(await site.evaluate('window.played.length'),3);
+  assert.equal(await site.evaluate('window.played.length'),4);
   assert.equal(await site.evaluate('document.querySelector("input").value'),'a');
   await site.evaluate('document.querySelector("input").value="";window.unchanged=0;document.querySelector("input").addEventListener("keyup", e=>{if(e.target.value){window.unchanged++;e.target.value="";e.stopImmediatePropagation()}},true)');
   await down();
@@ -169,7 +212,7 @@ try {
   assert.equal(await site.evaluate('window.unchanged'),1);
   await up();
   assert.deepEqual(errors,[]);
-  console.log('Chrome • Ctrl+C ignored, two moves while held, release stops, ready move on next hold',await site.evaluate('window.played'));
+  console.log('Chrome • Ctrl+C ignored, two moves while held, release stops, direct tap and tap during search',await site.evaluate('window.played'));
 
   const san = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2'.split(' ');
   const page = fixture;

@@ -35,8 +35,12 @@ h2 { font-size:21px; line-height:1.25; letter-spacing:-.4px; margin:9px 0 0 }
 #line { margin-top:6px; font:600 16px/1.6 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
 .settings { margin:20px 0 6px; border-block:1px solid var(--line) }
 .row { min-height:56px; padding:8px 0; font-size:14px; font-weight:500 }
-.row + .row { border-top:1px solid var(--line) }
-select { background:#fff; border:1px solid #ccd8cd; border-radius:8px; padding:6px 9px }
+.settings > .row + div + .row { border-top:1px solid var(--line) }
+select,#limit { background:#fff; border:1px solid #ccd8cd; border-radius:8px; padding:6px 9px; width:124px }
+#limitSettings .row { padding-top:0; min-height:44px }
+#limitHelp { margin:0 0 12px; font-size:12px; color:var(--faint) }
+#limit[aria-invalid=true] { border-color:#af3918 }
+#limitSettings:has([aria-invalid=true]) #limitHelp { color:#973215 }
 input[type=checkbox] { margin:0; appearance:none; padding:3px; border-radius:18px; width:40px; background:#bbc7be; transition:background .15s }
 input[type=checkbox]::before { content:""; display:block; width:17px; height:17px; border-radius:100%; background:#fff; transition:transform .15s }
 input:checked { background:var(--accent) }
