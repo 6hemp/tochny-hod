@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Точный ход • шахматный тренер",
+  "version": "1.0.0",
+  "description": "Локальный Stockfish 19 для анализа и партий с компьютером на Lichess. Автоигра через официальный Bot API.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["sidePanel"],
+  "host_permissions": ["https://lichess.org/*"],
+  "action": { "default_title": "Открыть «Точный ход»" },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "content_scripts": [
+    { "matches": ["https://lichess.org/*"], "js": ["board.js"] }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https://lichess.org"
+  }
+}

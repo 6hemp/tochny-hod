@@ -1,0 +1,16 @@
+{
+  "name": "tochny-hod",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/core.test.js",
+    "test:browser": "node tests/browser.js"
+  },
+  "devDependencies": {
+    "playwright": "1.51.1"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0"
+  }
+}

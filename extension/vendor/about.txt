@@ -1,0 +1,22 @@
+Точный ход • 1.0.0
+
+В расширении используется локальный движок Stockfish.js 19 Lite Single
+из пакета stockfish 19.0.2. Расчёт выполняется в Chrome в отдельном
+потоке Web Worker. Скрипт и модуль WebAssembly поставляются без изменений.
+
+Stockfish.js © 2026 Chess.com, LLC, Nathan Rugg и участники проекта.
+Stockfish © T. Romstad, M. Costalba, J. Kiiski, G. Linscott и другие авторы.
+Нейросеть nn-61e7af4bb97d предоставлена Chris Bao (sscg13).
+Лицензия GNU GPL v3 приведена в GPL-3.0.txt.
+
+Исходный код движка и инструкции по сборке
+https://github.com/nmrugg/stockfish.js
+https://github.com/nmrugg/stockfish.js/releases
+https://www.npmjs.com/package/stockfish/v/19.0.2
+https://tests.stockfishchess.org/nns?network_name=nn-61e7af4bb97d
+
+Правила и проверка ходов — chess.js 1.4.0, лицензия BSD-2-Clause.
+Текст лицензии и сведения об авторских правах в chess-LICENSE.txt.
+https://github.com/jhlywa/chess.js/tree/v1.4.0
+
+Расширение является независимым проектом и не связано с Lichess.
