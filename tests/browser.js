@@ -28,7 +28,7 @@ try {
   };
   await wait(panel,'document.querySelector("#duration")?.options.length>0');
   assert.equal(await panel.evaluate('document.querySelectorAll("a:not(#keyboardSettings), footer").length'),0);
-  assert.equal((await panel.evaluate('chrome.sidePanel.getPanelBehavior()')).openPanelOnActionClick,true);
+  assert.equal(await panel.evaluate('chrome.runtime.getManifest().action.default_popup'),'panel.html?popup=1');
   const choose = value => panel.evaluate(`document.querySelector("#duration").value="${value}";document.querySelector("#duration").dispatchEvent(new Event("change"))`);
   const enterLimit = value => panel.evaluate(`document.querySelector("#limit").value="${value}";document.querySelector("#limit").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}))`);
   assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['100','200','400','750','1000','1500','2000','4000','10000','custom']);

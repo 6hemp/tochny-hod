@@ -9,6 +9,13 @@ h1 { font-size:clamp(17px,5.6vw,23px); letter-spacing:-.7px; font-weight:700 }
 small { margin-left:auto; color:var(--faint); font-size:12px; font-weight:600 }
 button,input,select { color:inherit; font:inherit }
 button,select,input[type="checkbox"] { cursor:pointer }
+.popup { width:330px; padding:14px 18px }
+.popup header { margin-bottom:8px }
+.popup .status,.popup #answer,.popup #variation,.popup #variation[hidden] { display:none !important }
+.popup .settings { margin-top:10px }
+.run-controls { margin-bottom:9px }
+.run-controls .row { min-height:40px }
+#runStatus { color:var(--faint); font-size:12px; margin-top:4px }
 button { border:0; border-radius:9px; background:none; font-weight:600; padding:10px 6px }
 a { color:var(--accent); text-decoration:none }
 a:hover,.text:hover { text-decoration:underline }

@@ -4,6 +4,32 @@ import { search, parseLimit } from './engine.js';
 const $ = id => document.getElementById(id);
 const set = (id, value) => { $(id).textContent = value; };
 const prefs = localStorage;
+const params = new URLSearchParams(location.search);
+const runner = params.has('runner');
+const popup = params.has('popup');
+document.body.classList.toggle('popup',popup);
+const backgroundToggle = $('background');
+backgroundToggle.checked = prefs.background === 'true';
+$('openPanel').hidden = !popup;
+$('openPanel').onclick = async () => {
+  try {
+    const window = await chrome.windows.getCurrent();
+    await chrome.sidePanel.open({windowId:window.id});
+    globalThis.close();
+  } catch {
+    set('runStatus','Не удалось открыть боковую панель.');
+  }
+};
+
+async function bridge(op,args = {}) {
+  const result = await chrome.runtime.sendMessage({target:'background-chess',op,...args});
+  if (!result?.ok) throw Error(result?.error || 'Фоновое подключение недоступно.');
+  return result.value;
+}
+const activeTab = async () => runner ? bridge('active') :
+  (await chrome.tabs.query({active:true,currentWindow:true}))[0];
+const boardMessage = (tabId,data) => runner ? bridge('board',{tabId,data}) : chrome.tabs.sendMessage(tabId,data);
+const runsHere = () => runner ? prefs.background === 'true' : !popup && prefs.background !== 'true';
 const duration = $('duration'), input = $('limit');
 const presets = {
   time: [[100,200,400], [750,1000,1500], [2000,4000,10000]],
@@ -74,7 +100,7 @@ $('shortcut').onchange = () => {
 function disconnect() {
   const target = attached;
   attached = undefined;
-  if (target) detaching = chrome.debugger.detach(target).catch(() => {});
+  if (target) detaching = (runner ? bridge('detach',target) : chrome.debugger.detach(target)).catch(() => {});
 }
 function disableInput(text) {
   inputError = text;
@@ -83,12 +109,13 @@ function disableInput(text) {
   disconnect();
   controls();
 }
-chrome.debugger.onDetach.addListener(source => {
+function onDetach(source) {
   if (attached && source.tabId === attached.tabId) {
     attached = undefined;
     disableInput('Chrome отключил отладчик. Ввод остановлен.');
   }
-});
+}
+if (!runner) chrome.debugger.onDetach.addListener(onDetach);
 
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -97,32 +124,34 @@ async function clickSquare(target, point, modifiers = 0) {
   const {x,y} = point;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   for (const type of ['mousePressed','mouseReleased']) {
-    await chrome.debugger.sendCommand(target,'Input.dispatchMouseEvent',{
+    if (runner) await bridge('mouse',{...target,type,point:{x,y,modifiers}});
+    else await chrome.debugger.sendCommand(target,'Input.dispatchMouseEvent',{
       type,x,y,button:'left',clickCount:1,modifiers
     });
   }
 }
 async function playRequested(tab, key, round) {
-  const valid = () => round === generation && !paused && currentTab === tab.id && currentKey === key &&
+  const valid = () => runsHere() && round === generation && !paused && currentTab === tab.id && currentKey === key &&
     $('shortcut').checked && playable && candidate;
   if (!valid()) return;
   const stillActive = async () => {
-    const active = await chrome.tabs.get(tab.id);
-    return valid() && active.active && active.url === tab.url && active.url.startsWith('https://lichess.org/');
+    const active = runner ? await activeTab() : await chrome.tabs.get(tab.id);
+    return valid() && active?.id === tab.id && active.active && active.url === tab.url && active.url.startsWith('https://lichess.org/');
   };
   try {
     if (!attached) {
       await detaching;
       if (!await stillActive()) return;
       const target = {tabId:tab.id};
-      await chrome.debugger.attach(target,'1.3');
+      if (runner) await bridge('attach',target);
+      else await chrome.debugger.attach(target,'1.3');
       attached = target;
       await delay(180);
     }
     if (attached?.tabId !== tab.id || !await stillActive()) return disconnect();
     const target = attached;
     const uci = candidate.uci;
-    const ask = type => chrome.tabs.sendMessage(tab.id,{type,key,uci});
+    const ask = type => boardMessage(tab.id,{type,key,uci});
     try {
       const from = await ask('prepare');
       if (!from || !valid() || attached !== target) return;
@@ -157,7 +186,7 @@ async function playRequested(tab, key, round) {
 function cancel() {
   analysis?.abort();
   if (currentTab && currentKey) {
-    chrome.tabs.sendMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
+    boardMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
   }
   currentKey = arrow = candidate = undefined;
   playable = false;
@@ -232,11 +261,11 @@ function analyse(state) {
 
 let busy = false, generation = 0;
 async function sync() {
-  if (busy || paused) return;
+  if (busy || paused || !runsHere()) return;
   busy = true;
   const round = generation;
   try {
-    const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+    const tab = await activeTab();
     if (round !== generation) return;
     if (currentTab !== tab?.id) { reset(); currentTab = tab?.id; }
     if (!tab?.url?.startsWith('https://lichess.org/')) {
@@ -253,11 +282,12 @@ async function sync() {
       arrow:$('arrows').checked ? arrow : null
     };
     let response;
-    try { response = await chrome.tabs.sendMessage(tab.id,request); }
+    try { response = await boardMessage(tab.id,request); }
     catch {
       if (round !== generation) return;
-      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['board.js']});
-      response = await chrome.tabs.sendMessage(tab.id,request);
+      if (runner) await bridge('inject',{tabId:tab.id});
+      else await chrome.scripting.executeScript({target:{tabId:tab.id},files:['board.js']});
+      response = await boardMessage(tab.id,request);
     }
     const {state,key} = response;
     if (round !== generation) return;
@@ -280,7 +310,10 @@ async function sync() {
       currentKey = 'other';
       message('Не удалось подключиться','Проверьте доступ расширения к lichess.org и обновите вкладку с партией.');
     }
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (runner) publish();
+  }
 }
 
 function restart(keepDebugger = false) {
@@ -326,11 +359,89 @@ input.onkeydown = e => {
   if (e.key === 'Escape') { e.preventDefault(); showLimit(); input.select(); }
 };
 $('arrows').onchange = () => { prefs.arrows = $('arrows').checked; sync(); };
-chrome.tabs.onActivated.addListener(() => restart());
-chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === currentTab && (change.status === 'loading' || (change.url && !change.url.startsWith('https://lichess.org/')))) restart();
+const resultFields = ['context','turn','message','detail','from','to','san','depth','score','line','playStatus'];
+function publish() {
+  const view = JSON.stringify({
+    fields:resultFields.map(id => $(id).textContent),
+    hidden:['move','message','variation','single'].map(id => $(id).hidden)
+  });
+  if (prefs.backgroundView !== view) prefs.backgroundView = view;
+}
+
+function showBackgroundView() {
+  if (runner || popup || prefs.background !== 'true' || !prefs.backgroundView) return;
+  const view = JSON.parse(prefs.backgroundView);
+  resultFields.forEach((id,index) => set(id,view.fields[index]));
+  ['move','message','variation','single'].forEach((id,index) => { $(id).hidden = view.hidden[index]; });
+  $('context').classList.toggle('live',!!$('turn').textContent);
+}
+
+function showRunMode() {
+  const enabled = prefs.background === 'true';
+  backgroundToggle.checked = enabled;
+  $('pause').hidden = enabled && !runner;
+  if (popup) $('single').hidden = false;
+  set('runStatus',enabled ? 'Анализ продолжится после закрытия окна.' : '');
+  showBackgroundView();
+}
+
+async function setBackground(enabled) {
+  backgroundToggle.disabled = true;
+  if (enabled && prefs.background !== 'true') delete prefs.backgroundView;
+  prefs.background = String(enabled);
+  if (enabled && !runner) { generation++; reset(); }
+  showRunMode();
+  try {
+    await detaching;
+    const result = await chrome.runtime.sendMessage({target:'background-settings',enabled});
+    if (!result?.ok) throw Error(result?.error);
+  } catch {
+    prefs.background = 'false';
+    showRunMode();
+    set('runStatus','Не удалось переключить фоновый режим.');
+  } finally {
+    backgroundToggle.disabled = false;
+    if (runsHere()) restart();
+  }
+}
+backgroundToggle.onchange = () => setBackground(backgroundToggle.checked);
+
+window.addEventListener('storage',e => {
+  if (e.key === 'backgroundView') return showBackgroundView();
+  if (e.key === 'background') {
+    generation++;
+    reset();
+    showRunMode();
+    if (runsHere()) restart();
+    return;
+  }
+  if (!['mode','duration','depthPreset','seconds','depth','arrows','holdCtrl'].includes(e.key)) return;
+  mode = prefs.mode === 'depth' || (!prefs.mode && prefs.duration === 'depth') ? 'depth' : 'time';
+  renderPresets();
+  $('arrows').checked = prefs.arrows !== 'false';
+  $('shortcut').checked = prefs.holdCtrl === 'true';
+  if (!$('shortcut').checked) disconnect();
+  controls();
+  if (runsHere() && !['arrows','holdCtrl'].includes(e.key)) restart(true);
 });
 
+if (runner) {
+  chrome.runtime.onMessage.addListener((msg,sender) => {
+    if (sender.id !== chrome.runtime.id || msg?.tabId !== currentTab) return;
+    if (msg.target === 'runner-invalidated') restart();
+    if (msg.target === 'runner-detached') onDetach(msg);
+  });
+} else if (!popup) {
+  chrome.tabs.onActivated.addListener(() => { if (runsHere()) restart(); });
+  chrome.tabs.onUpdated.addListener((id, change) => {
+    if (runsHere() && id === currentTab &&
+        (change.status === 'loading' || (change.url && !change.url.startsWith('https://lichess.org/')))) restart();
+  });
+}
+
 window.addEventListener('pagehide',reset);
+showRunMode();
+controls();
+if (!runner && backgroundToggle.checked) void setBackground(true);
 sync();
-setInterval(sync,250);
+if (!popup) setInterval(sync,250);
