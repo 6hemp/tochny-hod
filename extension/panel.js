@@ -25,7 +25,7 @@ showLimit();
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
-let attached, inputError = '';
+let attached, detaching, inputError = '';
 let candidate, keyboard = false, boardNotice = '', holding = false, playable = false;
 $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
@@ -34,9 +34,7 @@ function controls() {
   $('warning').hidden = !enabled;
   let text = inputError;
   if (enabled && !keyboard) text = 'Включите в Lichess ввод ходов с клавиатуры и обновите вкладку с партией.';
-  else if (enabled) text = inputError || boardNotice || (holding
-    ? (playable ? 'Ctrl зажат. Сыграю, когда ход будет готов.' : 'Ctrl зажат. Жду своей очереди.')
-    : 'Нажмите Ctrl для одного хода. Удерживайте для серии.');
+  else if (enabled) text = inputError || boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.';
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
@@ -50,7 +48,7 @@ $('shortcut').onchange = () => {
 function disconnect() {
   const target = attached;
   attached = undefined;
-  if (target) chrome.debugger.detach(target).catch(() => {});
+  if (target) detaching = chrome.debugger.detach(target).catch(() => {});
 }
 function disableInput(text) {
   inputError = text;
@@ -78,6 +76,7 @@ async function playRequested(tab, key, round) {
   };
   try {
     if (!attached) {
+      await detaching;
       if (!await stillActive()) return;
       const target = {tabId:tab.id};
       await chrome.debugger.attach(target,'1.3');

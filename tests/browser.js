@@ -114,7 +114,7 @@ try {
   <link rel="stylesheet" href="/assets/chessground.base.css">
   <main class="round"><div class="main-board" style="width:440px;height:440px"></div>
   <a href="/game/TestAi42/black/analysis#1">Анализировать</a>
-  <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div></main>
+  <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div><button id="manual">Manual</button></main>
   <script type="module">
     import {Chessground} from '/dist/chessground.js';
     import {Chess} from '/chess.js';
@@ -132,6 +132,7 @@ try {
       return move.san;
     }
     window.reply=()=>makeMove(game.moves()[0]);
+    document.querySelector('#manual').onclick=window.reply;
     document.querySelector('input').addEventListener('keyup', e=>{
       if(!e.isTrusted || !e.target.value) return;
       if(e.target.value.length===1) return; // still typing a move
@@ -167,7 +168,6 @@ try {
   await choose('1000');
   await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await down();
-  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
   await wait(site,'window.played.length===1');
   const heldBest = await panel.evaluate('document.querySelector("#san").textContent');
   assert.deepEqual(await site.evaluate('window.played'),[heldBest]);
@@ -180,12 +180,22 @@ try {
   await wait(site,'!!document.querySelector("svg[data-key]")');
   await delay(700);
   assert.equal(await site.evaluate('window.played.length'),2);
-  await site.evaluate('document.activeElement.blur()');
+  // Alternate a manual move and the shortcut without reloading. The manual
+  // control keeps focus, as can happen after interaction with the game UI.
+  const manual = async () => {
+    await site.evaluate('document.querySelector("#manual").focus(); document.querySelector("#manual").click()');
+    assert.equal(await site.evaluate('document.activeElement.id'),'manual');
+    await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+    await site.evaluate('window.reply()');
+    await wait(site,'!!document.querySelector("svg[data-key]")');
+  };
+  await manual();
   await key('keyDown','Control','ControlRight',2); await delay(70); await key('keyUp','Control','ControlRight');
   await wait(site,'window.played.length===3');
   await delay(600);
   assert.equal(await site.evaluate('window.played.length'),3);
   assert.equal(await site.evaluate('window.lastKey'),'Control');
+  assert.equal(await site.evaluate('document.activeElement.id'),'manual');
   await site.evaluate('window.reply()');
   await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await down(); await up();
@@ -194,7 +204,6 @@ try {
   assert.equal(await site.evaluate('window.lastKey'),'F24');
   await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
   await down();
-  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
   await site.evaluate('window.reply()');
   await wait(panel,'document.querySelector("#message").textContent.includes("Ищу")');
   await up();
@@ -206,8 +215,11 @@ try {
   assert.equal(await site.evaluate('window.played.length'),4);
   assert.equal(await site.evaluate('document.querySelector("input").value'),'a');
   await site.evaluate('document.querySelector("input").value="";window.unchanged=0;document.querySelector("input").addEventListener("keyup", e=>{if(e.target.value){window.unchanged++;e.target.value="";e.stopImmediatePropagation()}},true)');
+  await manual();
   await down();
   await wait(site,'window.unchanged===1');
+  await wait(site,'document.activeElement.id==="manual"');
+  assert.equal(await panel.evaluate('document.querySelector("#playStatus").innerText.includes("Ctrl зажат")'),false);
   await delay(1900);
   assert.equal(await site.evaluate('window.unchanged'),1);
   await up();

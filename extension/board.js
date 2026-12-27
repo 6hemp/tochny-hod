@@ -7,18 +7,36 @@
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
   let overlay, expiry, lease, cachedInit, cachedGame;
   let activeGame, heldSince, suppressed = false, pending, consumed, displayedKey, notice = '';
-  let tapKey, queuedKey, hint;
+  let pressedPosition, queuedPosition, hint, previousFocus;
   const holdDelay = 300;
   const validSan = san => typeof san === 'string' && /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(san);
   const moveField = () => document.querySelector('.keyboard-move input.ready:not([disabled]):not([readonly])');
-  const release = () => { heldSince = tapKey = undefined; };
-  const cancel = () => { release(); queuedKey = pending = undefined; suppressed = true; };
+  const release = () => { heldSince = pressedPosition = undefined; };
+  function restoreFocus() {
+    const saved = previousFocus;
+    previousFocus = undefined;
+    if (!saved || document.activeElement !== saved.field) return;
+    if (saved.element === document.body || !saved.element?.isConnected) saved.field.blur();
+    else saved.element.focus({preventScroll:true});
+  }
+  function focusField(field) {
+    if (document.activeElement === field) return;
+    previousFocus = {field, element:document.activeElement};
+    field.focus({preventScroll:true});
+  }
+  function restoreAfterKey() {
+    const saved = previousFocus;
+    if (saved) setTimeout(() => { if (previousFocus === saved) restoreFocus(); },0);
+  }
+  const cancel = () => { release(); queuedPosition = pending = undefined; restoreFocus(); suppressed = true; };
   const stop = () => { activeGame = hint = undefined; clearTimeout(lease); cancel(); };
   const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
   function usable(field) {
+    const focused = document.activeElement;
     return field && !field.value && field.getClientRects().length && document.hasFocus() &&
-      !document.hidden && window.getSelection()?.isCollapsed && !board?.querySelector('square.selected') &&
-      (document.activeElement === field || document.activeElement === document.body || board?.contains(document.activeElement));
+      !document.hidden && window.getSelection()?.isCollapsed &&
+      (focused === field || (!focused?.isContentEditable &&
+        !focused?.closest('input, textarea, select, [role="textbox"], [role="combobox"]')));
   }
   function hold() {
     if (!suppressed && activeGame && heldSince == null && usable(moveField())) heldSince = performance.now();
@@ -34,29 +52,35 @@
     if (e.repeat) return;
     suppressed = false;
     hold();
-    if (heldSince == null || !usable(moveField()) || JSON.stringify(snapshot()) !== displayedKey) return;
-    tapKey = displayedKey;
+    if (heldSince == null) return;
+    const state = snapshot();
+    if (state.id !== activeGame || state.reviewing || !state.pieces) return;
+    pressedPosition = stamp(state);
     // Let Lichess handle a short press directly via its normal keyup listener.
-    if (hint) moveField().focus({preventScroll:true});
+    if (hint && JSON.stringify(state) === displayedKey && !board.querySelector('.selected')) focusField(moveField());
   },true);
   // A pointer event also reports Ctrl if it was held before the panel connected.
   window.addEventListener('pointermove', e => {
     if (!e.isTrusted) return;
-    if (!e.ctrlKey) { suppressed = false; release(); }
+    if (!e.ctrlKey) {
+      suppressed = false;
+      if (heldSince != null) { release(); restoreFocus(); }
+    }
     else if (!e.buttons && plain(e)) hold();
   },true);
 
   const stamp = state => [state.id,state.ply,state.pieces].join(':');
-  function ready(key) {
+  function ready(key, state) {
     const held = heldSince != null && performance.now()-heldSince >= holdDelay;
-    return chrome.runtime?.id && activeGame && (held || queuedKey === key) &&
-      displayedKey === key && usable(moveField());
+    return chrome.runtime?.id && activeGame === state.id && state.pieces && !state.reviewing &&
+      (held || queuedPosition === stamp(state)) && displayedKey === key && usable(moveField()) &&
+      !board.querySelector('.selected');
   }
   function submit(key, field, san) {
     const state = snapshot();
     if (!chrome.runtime?.id || !usable(field) || state.id !== activeGame || state.reviewing ||
-        !state.pieces || JSON.stringify(state) !== key || consumed === stamp(state)) return;
-    queuedKey = pending = tapKey = undefined;
+        !state.pieces || board.querySelector('.selected') || JSON.stringify(state) !== key || consumed === stamp(state)) return;
+    queuedPosition = pending = pressedPosition = undefined;
     const text = san.replace(/[+#]$/,'');
     const played = consumed = stamp(state);
     field.value = text;
@@ -69,21 +93,27 @@
   window.addEventListener('keyup', e => {
     if (!e.isTrusted) return;
     if (e.key === 'Control') {
-      const key = tapKey;
+      const position = pressedPosition;
       const short = heldSince != null && performance.now()-heldSince < holdDelay;
       suppressed = false;
       release();
       const field = moveField();
-      if (!key || key !== displayedKey || !plain(e) || !usable(field) || JSON.stringify(snapshot()) !== key) return;
-      if (hint && e.target === field) submit(key,field,hint);
-      else if (short && !notice) queuedKey = key;
+      restoreAfterKey();
+      if (!position || !short || !plain(e) || !usable(field)) return;
+      const state = snapshot();
+      if (state.id !== activeGame || !state.pieces || state.reviewing || stamp(state) !== position ||
+          consumed === position || board.querySelector('.selected')) return;
+      const key = JSON.stringify(state);
+      if (key === displayedKey && hint && e.target === field) submit(key,field,hint);
+      else queuedPosition = position;
       return;
     }
     if (e.key !== 'F24') return cancel();
     const job = pending;
     pending = undefined;
-    if (!job || !plain(e) || !ready(job.key) || performance.now() > job.until ||
-        e.target !== job.field || job.field !== moveField()) return;
+    restoreAfterKey();
+    if (!job || !plain(e) || performance.now() > job.until || e.target !== job.field ||
+        job.field !== moveField() || !ready(job.key,snapshot())) return;
     submit(job.key,job.field,job.san);
   },true);
 
@@ -249,18 +279,24 @@
     }
     if (message.type === 'prepare') {
       const field = moveField();
-      if (!ready(message.key) || !validSan(message.san)) return reply(false);
-      field.focus({preventScroll:true});
       const state = snapshot();
-      if (!ready(message.key) || document.activeElement !== field || state.id !== activeGame ||
-          state.reviewing || !state.pieces || stamp(state) === consumed || JSON.stringify(state) !== message.key) return reply(false);
-      pending = {key:message.key, field, san:message.san, until:performance.now()+600};
+      if (!ready(message.key,state) || !validSan(message.san) || stamp(state) === consumed ||
+          JSON.stringify(state) !== message.key) return reply(false);
+      focusField(field);
+      if (document.activeElement !== field) { restoreFocus(); return reply(false); }
+      const job = pending = {key:message.key, field, san:message.san, until:performance.now()+600};
+      setTimeout(() => {
+        if (pending !== job) return;
+        pending = undefined;
+        restoreFocus();
+      },600);
       return reply(true);
     }
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
-    if (key !== displayedKey) queuedKey = pending = tapKey = undefined;
+    if (key !== displayedKey && pending) { pending = undefined; restoreFocus(); }
+    if (state.pieces && stamp(state) !== queuedPosition) queuedPosition = undefined;
     displayedKey = key;
     hint = message.key === key && validSan(message.san) ? message.san : undefined;
     if (state.kind === 'game' && state.pieces && !state.reviewing && stamp(state) !== consumed) {
@@ -276,8 +312,8 @@
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null, queued:queuedKey === key,
-      ready:!!(state.pieces && ready(key) && stamp(state) !== consumed)});
+    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null,
+      queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);
 })();
