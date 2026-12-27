@@ -59,6 +59,14 @@ try {
   await wait(site,'!!document.querySelector("svg[data-key]")');
   console.log('Chrome • mate in 1',await panel.evaluate('document.querySelector("#answer").innerText'));
   assert.equal(await panel.evaluate('document.querySelector("#score").innerText'),'M1');
+  const limitsTop = () => panel.evaluate('document.querySelector(".limits").getBoundingClientRect().top');
+  const beforeSearch = await limitsTop();
+  await choose('1500');
+  await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#variation").hidden');
+  assert.equal(await limitsTop(),beforeSearch,'settings must stay in place while Stockfish searches');
+  await wait(panel,'!document.querySelector("#variation").hidden');
+  assert.equal(await limitsTop(),beforeSearch,'settings must stay in place after Stockfish finishes');
+  await choose('100');
   await site.evaluate('document.querySelector("input").value="'+replay([]).fen()+'"');
   await wait(panel,'!document.querySelector("#move").hidden && !document.querySelector("#san").textContent.endsWith("#")');
   await mkdir('test-results',{recursive:true});
