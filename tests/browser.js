@@ -175,6 +175,11 @@ try {
   const up = () => key('keyUp','Control','ControlLeft');
   await down(); await up();
   assert.deepEqual(await site.evaluate('window.played'),[]);
+  await panel.evaluate(`window.debuggerCalls = {attach:0,detach:0};
+    for (const method of Object.keys(window.debuggerCalls)) {
+      const original = chrome.debugger[method].bind(chrome.debugger);
+      chrome.debugger[method] = (...args) => { window.debuggerCalls[method]++; return original(...args); };
+    }`);
   await panel.evaluate('document.querySelector("#shortcut").click()');
   await delay(550);
   await screenshot('computer');
@@ -277,6 +282,10 @@ try {
   await up();
   assert.deepEqual(errors,[]);
   console.log('Chrome • Ctrl+C ignored, two moves while held, release stops, direct tap and tap during search',await site.evaluate('window.played'));
+  assert.deepEqual(await panel.evaluate('window.debuggerCalls'),{attach:1,detach:0});
+  await panel.evaluate('document.querySelector("#pause").click()');
+  await wait(panel,'window.debuggerCalls.detach===1');
+  await panel.evaluate('document.querySelector("#pause").click()');
 
   const san = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2'.split(' ');
   const page = fixture;

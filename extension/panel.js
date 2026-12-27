@@ -235,7 +235,8 @@ async function sync() {
     boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
     holding = response.holding;
     controls();
-    if (!holding || !$('shortcut').checked) disconnect();
+    // Keep the session across moves and Ctrl releases to avoid banner flicker.
+    if (!$('shortcut').checked || !['game','hidden'].includes(state.kind)) disconnect();
     if (currentKey === key) {
       if (response.ready && request.enabled && candidate) await playRequested(tab,key,round);
       return;
@@ -254,27 +255,28 @@ async function sync() {
   } finally { busy = false; }
 }
 
-function restart() {
+function restart(keepDebugger = false) {
   generation++;
-  reset();
+  if (keepDebugger) cancel();
+  else reset();
   if (paused) message('Анализ приостановлен','Нажмите «Продолжить», чтобы снова видеть подсказки.', 'Пауза');
   else sync();
 }
 $('pause').onclick = () => {
   paused = !paused;
   set('pause',paused ? 'Продолжить' : 'Пауза');
-  restart();
+  restart(!paused);
 };
 for (const radio of modes) radio.onchange = () => {
   mode = radio.value;
   prefs.mode = mode;
   renderPresets();
-  restart();
+  restart(true);
 };
 duration.onchange = () => {
   prefs[mode === 'depth' ? 'depthPreset' : 'duration'] = duration.value;
   showLimit();
-  restart();
+  restart(true);
   if (!$('limitSettings').hidden) { input.focus(); input.select(); }
 };
 function applyLimit() {
@@ -288,7 +290,7 @@ function applyLimit() {
   const changed = limit.depth !== next.depth || limit.milliseconds !== next.milliseconds;
   prefs[depth ? 'depth' : 'seconds'] = input.value.trim();
   showLimit();
-  if (changed) restart();
+  if (changed) restart(true);
 }
 input.onchange = applyLimit;
 input.onkeydown = e => {
@@ -296,7 +298,7 @@ input.onkeydown = e => {
   if (e.key === 'Escape') { e.preventDefault(); showLimit(); input.select(); }
 };
 $('arrows').onchange = () => { prefs.arrows = $('arrows').checked; sync(); };
-chrome.tabs.onActivated.addListener(restart);
+chrome.tabs.onActivated.addListener(() => restart());
 chrome.tabs.onUpdated.addListener((id, change) => {
   if (id === currentTab && (change.status === 'loading' || (change.url && !change.url.startsWith('https://lichess.org/')))) restart();
 });
