@@ -3,6 +3,7 @@
   if (globalThis.tochnyHod === chrome.runtime.id) return;
   globalThis.tochnyHod = chrome.runtime.id;
   const adapter = globalThis.tochnyAdapter;
+  const chessCom = chessPage(location.href)?.site === 'chesscom';
   let board, overlay, expiry, lease, metadata;
   function snapshot() {
     const state = adapter.snapshot(metadata);
@@ -10,6 +11,7 @@
     return state;
   }
   let activeGame, heldSince, pressedPosition, queuedPosition, pending, consumed, displayedKey;
+  let retryAfter = 0;
   let notice = '';
   const holdDelay = 300;
   const stamp = state => [state.id,state.ply,state.pieces].join(':');
@@ -24,10 +26,12 @@
       !focused?.isContentEditable && !focused?.closest('input, textarea, select, [role="textbox"], [role="combobox"]') &&
       !window.getSelection()?.toString().trim();
   }
-  function available(state) {
+  function onGame(state) {
     return chrome.runtime?.id && activeGame && state.kind === 'game' && state.id === activeGame &&
-      !state.reviewing && state.pieces && usable() && !promotionMenu() &&
-      !adapter.busy();
+      !state.reviewing && state.pieces && usable() && !promotionMenu();
+  }
+  function available(state) {
+    return onGame(state) && !adapter.busy();
   }
   function requested(state) {
     return queuedPosition === stamp(state) || (heldSince != null && performance.now()-heldSince >= holdDelay);
@@ -58,10 +62,14 @@
     job.clicks++;
     if (job.clicks !== 2) return;
     const played = consumed = stamp(job.state);
+    const deadline = retryAfter = performance.now() + 1500;
     queuedPosition = pressedPosition = undefined;
     notice = 'Жду обновления позиции…';
     setTimeout(() => {
-      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+      if (consumed === played && retryAfter === deadline) {
+        notice = chessCom ? 'Доска не изменилась. Проверьте ход и нажмите Ctrl ещё раз.' :
+          'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+      }
     },1500);
   },true);
   for (const name of ['wheel','contextmenu','pagehide','pointercancel','blur']) {
@@ -74,6 +82,11 @@
     if (e.repeat || !activeGame || !usable()) return;
     const state = snapshot();
     if (!available(state)) return;
+    // A missed click may be retried only by a fresh key press, never by a hold.
+    if (chessCom && consumed === stamp(state) && !pending && performance.now() >= retryAfter) {
+      consumed = undefined;
+      notice = '';
+    }
     heldSince = performance.now();
     pressedPosition = stamp(state);
   },true);
@@ -83,9 +96,11 @@
     const position = pressedPosition;
     const short = heldSince != null && performance.now()-heldSince < holdDelay;
     release();
-    if (!position || !short || !plain(e)) return;
+    // The first poll or debugger attachment can take longer than holdDelay.
+    // Preserve the first request on release until a click pair has been sent.
+    if (!position || (!short && !chessCom) || !plain(e)) return;
     const state = snapshot();
-    if (available(state) && stamp(state) === position && consumed !== position) queuedPosition = position;
+    if (stamp(state) === position && consumed !== position && available(state)) queuedPosition = position;
   },true);
 
   function clear() {
@@ -151,8 +166,10 @@
     if (message.type === 'destination') {
       const job = pending;
       const state = snapshot();
+      // Releasing Ctrl between clicks stops the series after this move.
+      // A manual click, Esc, loss of focus or navigation still cancels the job.
       if (!job || job.key !== message.key || job.clicks !== 1 || !usable() ||
-          !requested(state) || JSON.stringify(state) !== job.key) return reply(false);
+          (!chessCom && !requested(state)) || JSON.stringify(state) !== job.key) return reply(false);
       return reply(aim(job,point(job.uci.slice(2),state.flipped),board));
     }
     if (message.type === 'promotion') {
@@ -186,7 +203,8 @@
     if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, notice, holding:heldSince != null,
+    const selection = chessCom && onGame(state) && adapter.busy();
+    reply({state, key, notice:selection ? 'Снимите выделение фигуры и нажмите Ctrl.' : notice, holding:heldSince != null,
       queued:queuedPosition != null, ready:!!(ready(key,state) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);

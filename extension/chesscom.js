@@ -1,7 +1,11 @@
 // Chess.com keeps file/rank in square-11 .. square-88 even on a flipped board.
 globalThis.tochnyAdapter = (() => {
   let board;
-  const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+  function visible(el) {
+    if (!el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    return style.visibility === 'visible' && style.opacity !== '0';
+  }
   const menu = () => [...document.querySelectorAll('.promotion-window')].find(visible);
   function placement() {
     const cells = Array(64).fill('1');

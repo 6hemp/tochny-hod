@@ -64,7 +64,7 @@ function fixture(url=bots) {
       {id:'test'},value=>result=value);
     return result;
   }
-  function key(name) {events[name]({isTrusted:true,key:'Control'});}
+  function key(name,value='Control') {events[name]({isTrusted:true,key:value});}
   function click({x,y}) {events.pointerdown({isTrusted:true,button:0,target:board,clientX:x,clientY:y});}
   return {board,load,message,ctx,key,click};
 }
@@ -202,6 +202,81 @@ test('Tap is queued once, user moves cancel it, hold survives a reply, release s
   load(replay(['e4','e5','Nf3']));
   assert.equal(message().queued,false);
   assert.equal(message('prepare',first),false);
+});
+
+test('A press just over 300 ms still plays the displayed move between polls',()=>{
+  const {message,key,ctx}=fixture();
+  const first=message();
+  key('keydown');
+  ctx.time+=340;
+  key('keyup');
+  assert.equal(message().ready,true);
+  assert.ok(message('prepare',{uci:'e2e4',key:first.key}));
+});
+
+test('Releasing Ctrl while connecting the debugger preserves only the first move',()=>{
+  const {message,key,ctx,click,load}=fixture();
+  const move={key:message().key,uci:'e2e4'};
+  key('keydown');
+  ctx.time+=350;
+  assert.equal(message().ready,true);
+  ctx.time+=100;
+  key('keyup');
+  click(message('prepare',move));
+  click(message('destination',move));
+  message('finish',move);
+  load(replay(['e4','c5']));
+  assert.equal(message().ready,false);
+});
+
+test('Release after selection completes the pair, but Esc and a changed board cancel it',()=>{
+  for (const action of ['release','escape','move']) {
+    const {board,ctx,key,click,message,load}=fixture();
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');
+    ctx.time+=400;
+    click(message('prepare',move));
+    ctx.getComputedStyle=()=>({visibility:'visible',opacity:'1'});
+    const query=board.querySelectorAll;
+    board.querySelectorAll=sel=>sel.includes('.hint')?[{getClientRects:()=>[{}]}]:query(sel);
+    key('keyup');
+    if (action==='escape') key('keydown','Escape');
+    if (action==='move') load(replay(['c4']));
+    const to=message('destination',move);
+    if (action==='release') assert.deepEqual({...to},{x:360,y:360});
+    else assert.equal(to,false);
+  }
+});
+
+test('A rejected move can be retried explicitly but holding Ctrl never resends it',()=>{
+  const {message,key,ctx,click}=fixture();
+  const move={key:message().key,uci:'e2e4'};
+  key('keydown');
+  ctx.time+=400;
+  click(message('prepare',move));
+  click(message('destination',move));
+  message('finish',move);
+  assert.equal(message().ready,false);
+  ctx.time+=1900;
+  assert.equal(message().ready,false);
+  key('keyup');
+  assert.equal(message().ready,false);
+  key('keydown');key('keyup');
+  assert.equal(message().ready,true);
+  assert.ok(message('prepare',move));
+});
+
+test('Hidden hints do not block Ctrl, and visible selection explains why input is paused',()=>{
+  const {board,ctx,key,message}=fixture();
+  const query=board.querySelectorAll;
+  board.querySelectorAll=sel=>sel.includes('.hint')?[{getClientRects:()=>[{}]}]:query(sel);
+  ctx.getComputedStyle=()=>({visibility:'visible',opacity:'1'});
+  assert.match(message().notice,/выделение/);
+  key('keydown');key('keyup');
+  assert.equal(message().ready,false);
+  ctx.getComputedStyle=()=>({visibility:'visible',opacity:'0'});
+  key('keydown');key('keyup');
+  assert.equal(message().ready,true);
 });
 
 test('Flipped input uses mirrored coordinates and promotion honours the engine choice',()=>{

@@ -86,7 +86,9 @@ function controls() {
   const enabled = $('shortcut').checked;
   let text = inputError;
   const analysisOnly = lastState?.kind === 'analysis' || lastState?.reviewing;
+  const otherSide = lastState?.analyseBothSides && lastState.pieces && !playable && !$('move').hidden;
   if (enabled) text = inputError || (analysisOnly ? 'Для этой позиции доступны только подсказки.' :
+    otherSide ? 'Сейчас ход соперника. Ctrl сработает в ваш ход.' :
     boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.');
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
@@ -252,6 +254,7 @@ function analyse(state, refreshing = false) {
     ].filter(Boolean).join(' '));
     $('move').hidden = $('variation').hidden = false;
     $('message').hidden = true;
+    controls();
     sync();
   }).catch(error => {
     if (!signal.aborted) message('Ошибка анализа',error.message,context);
