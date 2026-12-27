@@ -1,3 +1,5 @@
+importScripts('sites.js');
+
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(console.error);
 
 const panelURL = chrome.runtime.getURL('panel.html');
@@ -49,25 +51,64 @@ chrome.runtime.onConnect.addListener(port => {
   });
 });
 
-const isLichess = url => url?.startsWith('https://lichess.org/');
+// Read the displayed position in the page world, with no extension privileges.
+// The isolated adapter checks these values against the visible pieces.
+function readChessBoard(url) {
+  if (location.href !== url) return null;
+  const board = [...document.querySelectorAll('wc-chess-board, chess-board')]
+    .filter(b => !b.classList.contains('theme-selector-preview-board') && b.clientWidth > 0)
+    .sort((a,b) => b.clientWidth-a.clientWidth)[0];
+  const game = board?.game;
+  if (!game) return null;
+  const read = name => {
+    try { return game[name]?.(); } catch { return undefined; }
+  };
+  const fen = read('getFEN');
+  const side = read('getPlayingAs');
+  const color = side === 'white' || side === 'w' ? 'w' : side === 'black' || side === 'b' ? 'b' : null;
+  const node = read('getSelectedNode');
+  return {
+    fen:typeof fen === 'string' && fen.length <= 120 ? fen : null,
+    color, reviewing:read('isAtEnd') === false || !!node?.next?.san,
+    ended:read('isGameOver') === true
+  };
+}
+
+async function sendBoard(tab, page, data) {
+  let metadata;
+  if (page.site === 'chesscom' && ['position','prepare','destination'].includes(data.type)) {
+    const [frame] = await chrome.scripting.executeScript({
+      target:{tabId:tab.id},world:'MAIN',func:readChessBoard,args:[tab.url]
+    });
+    metadata = frame?.result;
+  }
+  return chrome.tabs.sendMessage(tab.id,{...data,pageUrl:tab.url,metadata},{frameId:0});
+}
 async function activeTab() {
   const [tab] = await chrome.tabs.query({active:true,lastFocusedWindow:true});
   return tab;
 }
 
-async function boardOperation({op,tabId,data,type,point}) {
+async function boardOperation({op,tabId,url,data,type,point}) {
   if (op === 'active') return await activeTab() || null;
   if (op === 'detach') {
     if (tabId === ownedTab) await detach();
     return true;
   }
+  if (op === 'board' && data.type === 'stop') {
+    return chrome.tabs.sendMessage(tabId,data,{frameId:0});
+  }
   const tab = await activeTab();
-  if (tab?.id !== tabId || !isLichess(tab.url)) throw Error('Вкладка Lichess больше не активна.');
+  const page = chessPage(tab?.url);
+  if (!page || tab.id !== tabId || (url && tab.url !== url)) throw Error('Вкладка с доской изменилась.');
+  if (['attach','mouse'].includes(op) && (page.mode !== 'game' || tab.url !== url)) {
+    throw Error('На этой странице ввод отключён.');
+  }
   if (op === 'inject') {
-    await chrome.scripting.executeScript({target:{tabId},files:['board.js']});
+    await chrome.scripting.executeScript({target:{tabId},files:['sites.js',page.site+'.js','board.js']});
     return true;
   }
-  if (op === 'board') return chrome.tabs.sendMessage(tabId,data);
+  if (op === 'board') return sendBoard(tab,page,data);
   if (op === 'attach') {
     if (ownedTab === tabId) return true;
     await detach();
@@ -105,7 +146,7 @@ function invalidate(tabId) {
   chrome.runtime.sendMessage({target:'runner-invalidated',tabId}).catch(() => {});
 }
 chrome.tabs.onUpdated.addListener((id,change) => {
-  if (change.status === 'loading') invalidate(id);
+  if (change.status === 'loading' || (change.url && !chessPage(change.url))) invalidate(id);
 });
 chrome.tabs.onRemoved.addListener(invalidate);
 chrome.debugger.onDetach.addListener(({tabId}) => {

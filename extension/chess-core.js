@@ -38,7 +38,7 @@ function atPly(game) {
 // The board is authoritative. History is useful for special rights, but isn't
 // required to open a position. Never attach a FEN from a different ply.
 export function matchBoard(state, previous) {
-  if (state.kind !== 'game' || !state.pieces) return null;
+  if (!['game','analysis'].includes(state.kind) || !state.pieces) return null;
   const ply = Number.isSafeInteger(state.ply) && state.ply >= 0 ? state.ply : undefined;
   const matches = g => g.fen().split(' ')[0] === state.pieces && (ply == null || atPly(g) === ply);
   for (const fen of [state.fen, state.initialFen]) {

@@ -1,0 +1,223 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createContext, runInContext} from 'node:vm';
+import {position, replay, matchBoard} from '../extension/chess-core.js';
+import '../extension/sites.js';
+
+const source = name => readFileSync('extension/'+name+'.js','utf8');
+const bots = 'https://www.chess.com/play/computer';
+const study = 'https://www.chess.com/analysis';
+const lichess = 'https://lichess.org/game/TestAi42XXXX';
+const classes = (...names) => Object.assign(new Set(names),{contains(name){return this.has(name);}});
+const noop = () => {};
+const hook = {addListener:noop};
+
+test('Only supported origins and board routes are selected',()=>{
+  assert.equal(chessPage(lichess).id,'TestAi42');
+  assert.equal(chessPage('https://lichess.org/analysis/standard').mode,'analysis');
+  for (const url of [bots,bots+'?color=black','https://chess.com/ru/play/bots','https://www.chess.com/game/computer/123']) {
+    assert.equal(chessPage(url).site,'chesscom');
+    assert.equal(chessPage(url).mode,'game');
+  }
+  assert.equal(chessPage(study+'/game/computer/123').mode,'analysis');
+  for (const url of [undefined,'https://chess.com/game/live/1','https://www.chess.com/play/online',
+    'https://www.chess.com/game/daily/2','https://chess.com.invalid/play/computer','http://lichess.org/analysis',
+    'https://lichess.org@other.com/analysis','https://www.chess.com/puzzles']) assert.equal(chessPage(url),null);
+});
+
+function fixture(url=bots) {
+  const events = {};
+  let listener;
+  const board = {
+    game:{getFEN:()=>board.fen,getPlayingAs:()=>board.playingAs},
+    classList:classes(),clientWidth:640, dataset:{},closest:noop,getAttribute:noop,
+    contains:e=>e===board,getBoundingClientRect:()=>({left:0,top:0,width:640,height:640}),
+    querySelectorAll:sel=>sel.startsWith('.piece:not') ? board.pieces : []
+  };
+  function load(game) {
+    board.fen = game.fen();
+    board.pieces = game.board().flat().filter(Boolean).map(({square,color,type})=>({
+      classList:classes('piece',color+type,'square-'+(square.charCodeAt(0)-96)+square[1]),
+      closest:noop,matches:()=>false
+    }));
+  }
+  load(position());
+  const document = {hidden:false,addEventListener:noop,hasFocus:()=>true,elementFromPoint:()=>board,
+    querySelector:s=>s.includes('wc-vertical') ? board.sheet : null,
+    querySelectorAll:s=>s.startsWith('wc-chess-board') ? [board] : []};
+  const ctx=createContext({
+    document,location:{href:url},URL,clearTimeout:noop,setTimeout:noop,performance:{now:()=>ctx.time},time:0,
+    window:{getSelection:()=>null,addEventListener:(n,fn)=>events[n]=fn},
+    chrome:{runtime:{id:'test',onMessage:{addListener:fn=>listener=fn}}}
+  });
+  for (const name of ['sites','chesscom','board']) runInContext(source(name),ctx);
+  function message(type='position',fields={}) {
+    let result;
+    listener({type,enabled:true,metadata:{fen:board.fen,color:board.playingAs},...fields},
+      {id:'test'},value=>result=value);
+    return result;
+  }
+  function key(name) {events[name]({isTrusted:true,key:'Control'});}
+  function click({x,y}) {events.pointerdown({isTrusted:true,button:0,target:board,clientX:x,clientY:y});}
+  return {board,load,message,ctx,key,click};
+}
+
+test('Cold start from a flipped board, player colour, en passant and history',()=>{
+  const {board,load,message,ctx}=fixture();
+  board.classList.add('flipped');
+  board.playingAs='w';
+  const game=replay(['e4','a6','e5','d5']);
+  load(game);
+  const {state}=message();
+  assert.equal(state.flipped,true);
+  assert.equal(state.color,'w');
+  assert.equal(matchBoard(state).fen(),game.fen());
+  assert.equal(message('position',{metadata:{fen:position().fen()}}).state.pieces,null);
+  assert.equal(message('position',{metadata:{fen:game.fen(),ended:true}}).state.kind,'over');
+  const review = message('position',{metadata:{fen:game.fen(),reviewing:true,ended:true}});
+  assert.equal(review.state.reviewing,true);
+  ctx.location.href=study;
+  const analysis=message().state;
+  assert.equal(analysis.kind,'analysis');
+  assert.equal(matchBoard(analysis).fen(),game.fen());
+  ctx.location.href='https://www.chess.com/game/live/1';
+  assert.equal(message().state.kind,'missing');
+});
+
+test('Move-list fallback reads figurines, history jumps and incomplete animations',()=>{
+  const {load,board,message}=fixture();
+  const moves=['e4','e5','Nf3','Nc6'];
+  load(replay(moves.slice(0,3)));
+  board.fen=null;
+  const nodes=moves.map((san,i)=>({querySelector:noop,matches:()=>i===2,nodeType:1,dataset:{},
+    childNodes:[{nodeType:1,dataset:{figurine:'N'},childNodes:[]}, {nodeType:3,nodeValue:san.slice(-2)}].slice(i<2?1:0)}));
+  board.sheet={querySelectorAll:()=>nodes};
+  const {state}=message();
+  assert.equal(state.reviewing,true);
+  assert.equal(matchBoard(state).fen(),replay(moves.slice(0,3)).fen());
+  board.pieces.push(board.pieces[0]);
+  assert.equal(message().state.pieces,null);
+});
+
+test('Tap is queued once, user moves cancel it, hold survives a reply, release stops',()=>{
+  const {message,load,key,click,ctx}=fixture();
+  const {key:k}=message();
+  const tap=()=>{key('keydown');key('keyup');};
+  tap();
+  assert.equal(message().ready,true);
+  click({x:20,y:20});
+  assert.equal(message().ready,false);
+  tap();
+  const first={key:k,uci:'e2e4'};
+  const from=message('prepare',first);
+  assert.deepEqual({...from},{x:360,y:520});
+  click(from);
+  const to=message('destination',first);
+  assert.deepEqual({...to},{x:360,y:360});
+  click(to);
+  message('finish',first);
+  assert.equal(message().ready,false);
+  load(replay(['e4']));
+  message();
+  key('keydown');
+  ctx.time+=400;
+  load(replay(['e4','e5']));
+  assert.equal(message().ready,true);
+  key('keyup');
+  assert.equal(message().ready,false);
+  tap();
+  load(replay(['e4','e5','Nf3']));
+  assert.equal(message().queued,false);
+  assert.equal(message('prepare',first),false);
+});
+
+test('Flipped input uses mirrored coordinates and promotion honours the engine choice',()=>{
+  const {board,load,key,message,ctx}=fixture();
+  board.classList.add('flipped');
+  load(position('7k/8/8/8/8/8/p7/7K b - - 0 1'));
+  const {key:k}=message();
+  key('keydown');key('keyup');
+  const from=message('prepare',{key:k,uci:'a2a1n'});
+  assert.deepEqual({...from},{x:600,y:120});
+  const selector=ctx.tochnyAdapter.choice({querySelector:s=>s},{state:{color:'b'},uci:'a2a1n'});
+  assert.equal(selector,'.promotion-piece.bn');
+});
+
+test('Worker picks only the active site, reads displayed FEN, and rejects stale clicks',async()=>{
+  const {ctx,board}=fixture();
+  let active={id:7,url:bots}, attached=0, clicked=0;
+  const scripts=[];
+  const chrome={
+    runtime:{getURL:name=>'chrome-extension://test/'+name,onConnect:hook,onMessage:hook},
+    sidePanel:{setPanelBehavior:async()=>{}},
+    tabs:{query:async()=>[active],sendMessage:async(id,data)=>data,onUpdated:hook,onRemoved:hook},
+    debugger:{onDetach:hook,attach:async()=>attached++,sendCommand:async()=>clicked++,detach:async()=>{}},
+    scripting:{executeScript:async({files,func,args})=>{
+      if (files) return scripts.push(files.join(','));
+      return [{result:runInContext('('+func.toString()+')',ctx)(...args)}];
+    }}
+  };
+  const worker=createContext({chrome,URL,importScripts:()=>runInContext(source('sites'),worker)});
+  runInContext(source('background'),worker);
+  const command=(op,args={})=>worker.boardOperation({op,tabId:7,url:bots,...args});
+  await command('inject');
+  board.playingAs='black';
+  const read=await command('board',{data:{type:'position'}});
+  assert.equal(read.metadata.color,'b');
+  assert.equal(read.metadata.fen,position().fen());
+  await command('attach');await command('attach');
+  assert.equal(attached,1);
+  const mouse={type:'mousePressed',point:{x:1,y:1}};
+  await command('mouse',mouse);
+  active={id:7,url:study};
+  await assert.rejects(command('mouse',mouse));
+  await assert.rejects(command('attach',{url:study}));
+  active={id:7,url:lichess};
+  await command('inject',{url:lichess});
+  assert.deepEqual(scripts,['sites.js,chesscom.js,board.js','sites.js,lichess.js,board.js']);
+  active={id:8,url:bots};
+  await assert.rejects(command('mouse',mouse));
+  assert.equal(clicked,1);
+});
+test('The Lichess adapter still reads Chessground and its analysis board',()=>{
+  const game=replay(['e4','c5']);
+  const roles={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'};
+  const pieces=game.board().flat().filter(Boolean).map(({color,type,square})=>({
+    classList:classes(color==='w'?'white':'black',roles[type]),matches:()=>false,
+    getBoundingClientRect:()=>({width:50,top:(8-Number(square[1]))*50,left:(square.charCodeAt(0)-97)*50})
+  }));
+  const board={closest:noop,querySelectorAll:s=>s.startsWith('piece')?pieces:[],
+    getBoundingClientRect:()=>({width:400,height:400,left:0,top:0})};
+  const root={querySelector:s=>s.includes('cg-board')?board:null,querySelectorAll:()=>[]};
+  const document={title:'Ваш ход',querySelector:s=>s.startsWith('.')?root:null,
+    getElementById:noop,querySelectorAll:()=>[{value:game.fen()}]};
+  const ctx=createContext({URL,location:{href:lichess},document});
+  for (const name of ['sites','lichess']) runInContext(source(name),ctx);
+  const state=ctx.tochnyAdapter.snapshot();
+  assert.equal(state.kind,'game');
+  assert.equal(state.id,'TestAi42');
+  assert.equal(state.pieces,game.fen().split(' ')[0]);
+  assert.equal(matchBoard(state).turn(),'w');
+  ctx.location.href='https://lichess.org/analysis';
+  assert.equal(ctx.tochnyAdapter.snapshot().fen,game.fen());
+});
+
+test('Overlay follows the board, ignores pointer events and disappears on a new position',()=>{
+  const {ctx,load,message,board}=fixture();
+  let overlay;
+  ctx.document.createElementNS=()=>({dataset:{},style:{},setAttribute:noop,append:noop,
+    remove(){this.isConnected=false;}});
+  ctx.document.documentElement={append(el){overlay=el;el.isConnected=true;}};
+  const fields={key:message().key,arrow:'e2e4'};
+  message('position',fields);
+  assert.match(overlay.style.cssText,/pointer-events:none/);
+  assert.equal(overlay.style.width,'640px');
+  board.getBoundingClientRect=()=>({left:35,top:18,width:400,height:400});
+  message('position',fields);
+  assert.equal(overlay.style.left,'35px');
+  assert.equal(overlay.style.height,'400px');
+  load(replay(['e4']));
+  message('position',fields);
+  assert.equal(overlay.isConnected,false);
+});

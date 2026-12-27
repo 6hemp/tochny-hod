@@ -1,3 +1,4 @@
+import './sites.js';
 import { position, matchBoard } from './chess-core.js';
 import { search, parseLimit } from './engine.js';
 
@@ -27,7 +28,7 @@ async function bridge(op,args = {}) {
   return result.value;
 }
 const activeTab = () => bridge('active');
-const boardMessage = (tabId,data) => bridge('board',{tabId,data});
+const boardMessage = (tabId,data,url) => bridge('board',{tabId,data,url});
 const duration = $('duration'), input = $('limit');
 const presets = {
   time: [[100,200,400], [750,1000,1500], [2000,4000,10000]],
@@ -77,7 +78,7 @@ function showLimit() {
 renderPresets();
 $('arrows').checked = prefs.arrows !== 'false';
 
-let paused = prefs.paused === 'true', currentTab, currentKey, lastState, arrow, analysis, previous, previousId;
+let paused = prefs.paused === 'true', currentTab, currentUrl, currentKey, lastState, arrow, analysis, previous, previousId;
 let attached, detaching, inputError = '';
 let candidate, boardNotice = '', playable = false;
 $('shortcut').checked = prefs.holdCtrl === 'true';
@@ -116,7 +117,7 @@ function onDetach(source) {
 
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
-// Emit browser mouse events so Chessground receives ordinary board clicks.
+// Emit browser mouse events so the board receives ordinary board clicks.
 async function clickSquare(target, point, modifiers = 0) {
   const {x,y} = point;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -130,39 +131,40 @@ async function playRequested(tab, key, round) {
   if (!valid()) return;
   const stillActive = async () => {
     const active = await activeTab();
-    return valid() && active?.id === tab.id && active.active && active.url === tab.url && active.url.startsWith('https://lichess.org/');
+    return valid() && active?.id === tab.id && active.active && active.url === tab.url && chessPage(active.url)?.mode === 'game';
   };
   try {
     if (attached && attached.tabId !== tab.id) disconnect();
     if (!attached) {
       await detaching;
       if (!await stillActive()) return;
-      const target = {tabId:tab.id};
+      const target = {tabId:tab.id,url:tab.url};
       await bridge('attach',target);
       attached = target;
       await delay(180);
     }
     if (!await stillActive()) return;
     if (attached?.tabId !== tab.id) return;
-    const target = attached;
+    const target = {...attached,url:tab.url};
+    const session = attached;
     const uci = candidate.uci;
-    const ask = type => boardMessage(tab.id,{type,key,uci});
+    const ask = type => boardMessage(tab.id,{type,key,uci},tab.url);
     try {
       const from = await ask('prepare');
-      if (!from || !valid() || attached !== target) return;
+      if (!from || !valid() || attached !== session) return;
       await clickSquare(target,from);
       await delay(45);
       if (!await stillActive()) return;
       const to = await ask('destination');
-      if (!to || !valid() || attached !== target) return;
+      if (!to || !valid() || attached !== session) return;
       const promotes = uci.length === 5;
       // Ctrl on the destination click asks Lichess to show the promotion menu
       // even when auto-queen is enabled.
-      await clickSquare(target,to,promotes ? 2 : 0);
+      await clickSquare(target,to,promotes && chessPage(tab.url)?.site === 'lichess' ? 2 : 0);
       if (promotes) {
         for (let attempt=0; attempt<12 && await stillActive(); attempt++) {
           const choice = await ask('promotion');
-          if (choice && valid() && attached === target) {
+          if (choice && valid() && attached === session) {
             await clickSquare(target,choice);
             break;
           }
@@ -192,7 +194,7 @@ function cancel() {
 function reset() {
   disconnect();
   cancel();
-  previousId = previous = currentTab = undefined;
+  previousId = previous = currentTab = currentUrl = undefined;
 }
 function message(title, details = '', context = 'Ожидание', turn = '') {
   $('context').classList.toggle('live', !!turn);
@@ -212,7 +214,7 @@ function analyse(state, refreshing = false) {
   const live = state.kind === 'game';
   const context = state.reviewing ? 'Просмотр партии' : live ? 'Партия' : 'Доска анализа';
   let game;
-  if (live) {
+  if (live || (state.kind === 'analysis' && 'pieces' in state)) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
     game = matchBoard(state, previous);
@@ -262,12 +264,17 @@ async function sync() {
   try {
     const tab = await activeTab();
     if (round !== generation) return;
-    if (currentTab !== tab?.id) { cancel(); lastState = previous = previousId = undefined; currentTab = tab?.id; }
-    if (!tab?.url?.startsWith('https://lichess.org/')) {
+    if (currentTab !== tab?.id || currentUrl !== tab?.url) {
+      cancel();
+      lastState = previous = previousId = undefined;
+      currentTab = tab?.id;
+      currentUrl = tab?.url;
+    }
+    if (!chessPage(tab?.url)) {
       if (currentKey !== 'outside') {
         cancel();
         currentKey = 'outside';
-        message('Откройте Lichess','Откройте партию или доску анализа.');
+        message('Lichess или Chess.com','Откройте партию с компьютером или доску анализа.');
       }
       return;
     }
@@ -276,12 +283,13 @@ async function sync() {
       arrow:$('arrows').checked ? arrow : null
     };
     let response;
-    try { response = await boardMessage(tab.id,request); }
+    try { response = await boardMessage(tab.id,request,tab.url); }
     catch {
       if (round !== generation) return;
-      await bridge('inject',{tabId:tab.id});
-      response = await boardMessage(tab.id,request);
+      await bridge('inject',{tabId:tab.id,url:tab.url});
+      response = await boardMessage(tab.id,request,tab.url);
     }
+    if (!response?.state) return;
     const {state,key} = response;
     if (round !== generation) return;
     boardNotice = response.notice || (response.queued && playable ? 'Сыграю один ход после расчёта. Нажмите Esc для отмены.' : '');
@@ -301,7 +309,7 @@ async function sync() {
     if (currentKey !== 'other') {
       cancel();
       currentKey = 'other';
-      message('Не удалось подключиться','Проверьте доступ расширения к lichess.org и обновите вкладку с партией.');
+      message('Не удалось подключиться','Проверьте доступ расширения к сайту и обновите вкладку с партией.');
     }
   } finally {
     busy = false;
