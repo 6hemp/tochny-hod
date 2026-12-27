@@ -26,12 +26,12 @@ try {
     }
     throw Error(expr+'\n'+await panel.evaluate('document.body.innerText')+'\n'+JSON.stringify(errors));
   };
-  await wait(panel,'!!document.querySelector("#duration")');
+  await wait(panel,'document.querySelector("#duration")?.options.length>0');
   assert.equal(await panel.evaluate('document.querySelectorAll("a:not(#keyboardSettings), footer").length'),0);
   assert.equal((await panel.evaluate('chrome.sidePanel.getPanelBehavior()')).openPanelOnActionClick,true);
   const choose = value => panel.evaluate(`document.querySelector("#duration").value="${value}";document.querySelector("#duration").dispatchEvent(new Event("change"))`);
   const enterLimit = value => panel.evaluate(`document.querySelector("#limit").value="${value}";document.querySelector("#limit").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}))`);
-  assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['100','200','400','750','1000','1500','2000','4000','10000','custom','depth']);
+  assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['100','200','400','750','1000','1500','2000','4000','10000','custom']);
   await choose('100');
   const site = await tab();
   let fixture;
@@ -51,6 +51,7 @@ try {
     }
   });
   await site.send('Runtime.enable');
+  await site.send('Emulation.setDeviceMetricsOverride',{width:900,height:800,deviceScaleFactor:1,mobile:false});
   await site.send('Fetch.enable',{patterns:[{urlPattern:'https://lichess.org/*'}]});
   fixture = '<main class="analyse"><div class="analyse__board"><cg-board></cg-board></div><div class="analyse__underboard"><input value="7k/5Q2/6K1/8/8/8/8/8 w - - 0 1"></div></main>';
   await site.go('https://lichess.org/analysis');
@@ -66,7 +67,14 @@ try {
     await writeFile('test-results/'+name+'.png',Buffer.from((await panel.send('Page.captureScreenshot')).data,'base64'));
   }
   await screenshot('hints');
-  await choose('depth');
+  const switchMode = mode => panel.evaluate(`document.querySelector("input[value='${mode}']").click()`);
+  assert.equal(await panel.evaluate('chrome.runtime.getManifest().name'),'Точный ход');
+  assert.equal(await panel.evaluate('document.querySelector("#warning")'),null);
+  await switchMode('depth');
+  assert.deepEqual(await panel.evaluate('Array.from(document.querySelector("#duration").options, o=>o.value)'),['6','10','15','16','17','19','20','21','22','23','28','custom']);
+  await choose('10');
+  await wait(panel,'!document.querySelector("#move").hidden && document.querySelector("#depth").textContent==="10"');
+  await choose('custom');
   await enterLimit('8');
   await wait(panel,'!document.querySelector("#move").hidden && document.querySelector("#depth").textContent==="8"');
   await screenshot('depth');
@@ -74,8 +82,13 @@ try {
   await enterLimit('2.5');
   assert.equal(await panel.evaluate('document.querySelector("#limit").getAttribute("aria-invalid")'),'true');
   assert.equal(await panel.evaluate('localStorage.depth'),'8');
+  await switchMode('time');
+  assert.equal(await panel.evaluate('document.querySelector("#duration").value'),'100');
   await choose('custom');
   await enterLimit('0,135');
+  await switchMode('depth');
+  assert.equal(await panel.evaluate('document.querySelector("#limit").value'),'8');
+  await switchMode('time');
   await wait(panel,'!document.querySelector("#move").hidden');
   console.log('Chrome • applied custom time',await panel.evaluate('localStorage.seconds'));
   await panel.send('Page.reload');
@@ -114,25 +127,28 @@ try {
   <link rel="stylesheet" href="/assets/chessground.base.css">
   <main class="round"><div class="main-board" style="width:440px;height:440px"></div>
   <a href="/game/TestAi42/black/analysis#1">Анализировать</a>
-  <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div><button id="manual">Manual</button></main>
+  <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div></main>
   <script type="module">
     import {Chessground} from '/dist/chessground.js';
     import {Chess} from '/chess.js';
     const game = new Chess();
     game.move('Nf3');
     const board = Chessground(document.querySelector('.main-board'),{
-      fen:game.fen(),turnColor:'black',orientation:'black',animation:{enabled:false}
+      fen:game.fen(),turnColor:'black',orientation:'black',animation:{enabled:false},
+      movable:{color:'black',free:true,events:{after:(from,to)=>{
+        makeMove({from,to});
+        window.manual=false;
+      }}}
     });
     window.played=[];
     function makeMove(san) {
       const move=game.move(san);
-      board.set({fen:game.fen(),turnColor:game.turn()==='w'?'white':'black'});
+      board.set({fen:game.fen(),turnColor:game.turn()==='w'?'white':'black',movable:{color:'black'}});
       document.querySelector('a').hash='#'+game.history().length;
       document.querySelector('l4x').insertAdjacentHTML('beforeend','<kwdb>'+move.san+'</kwdb>');
       return move.san;
     }
     window.reply=()=>makeMove(game.moves()[0]);
-    document.querySelector('#manual').onclick=window.reply;
     document.querySelector('input').addEventListener('keyup', e=>{
       if(!e.isTrusted || !e.target.value) return;
       if(e.target.value.length===1) return; // still typing a move
@@ -140,6 +156,7 @@ try {
       window.played.push(makeMove(e.target.value));
       e.target.value='';
     });
+    window.manualMove=()=>game.moves({verbose:true}).find(m=>!m.promotion && m.piece!=='k');
   </script>`;
   await site.go('https://lichess.org/game/TestAi42XXXX');
   await wait(site,'!!window.played');
@@ -180,28 +197,45 @@ try {
   await wait(site,'!!document.querySelector("svg[data-key]")');
   await delay(700);
   assert.equal(await site.evaluate('window.played.length'),2);
-  // Alternate a manual move and the shortcut without reloading. The manual
-  // control keeps focus, as can happen after interaction with the game UI.
-  const manual = async () => {
-    await site.evaluate('document.querySelector("#manual").focus(); document.querySelector("#manual").click()');
-    assert.equal(await site.evaluate('document.activeElement.id'),'manual');
+  async function manual(drag) {
+    const {from,to} = await site.evaluate('window.manual=true;window.manualMove()');
+    const rect = await site.evaluate('document.querySelector("cg-board").getBoundingClientRect().toJSON()');
+    const send = async (type,square) => {
+      const x = rect.x + (104.5-square.charCodeAt(0))*rect.width/8;
+      const y = rect.y + (Number(square[1])-0.5)*rect.height/8;
+      await site.send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1});
+    };
+    await send('mousePressed',from);
+    if (drag) {
+      await send('mouseMoved',to);
+      await delay(110);
+    } else {
+      await send('mouseReleased',from);
+      await wait(site,'!!document.querySelector("square.selected")?.getClientRects().length');
+      const count = await site.evaluate('window.played.length');
+      await down(); await delay(450); await up();
+      assert.equal(await site.evaluate('window.played.length'),count);
+      await send('mousePressed',to);
+    }
+    await send('mouseReleased',to);
+    await wait(site,'window.manual===false');
+    await wait(site,'Array.from(document.querySelectorAll("square.selected")).some(el=>!el.getClientRects().length)');
     await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
     await site.evaluate('window.reply()');
     await wait(site,'!!document.querySelector("svg[data-key]")');
-  };
-  await manual();
+    console.log('Chrome • manual',drag?'drag':'click',from,to);
+  }
+  await manual(false);
   await key('keyDown','Control','ControlRight',2); await delay(70); await key('keyUp','Control','ControlRight');
   await wait(site,'window.played.length===3');
+  assert.equal(await site.evaluate('window.lastKey'),'Control');
   await delay(600);
   assert.equal(await site.evaluate('window.played.length'),3);
-  assert.equal(await site.evaluate('window.lastKey'),'Control');
-  assert.equal(await site.evaluate('document.activeElement.id'),'manual');
   await site.evaluate('window.reply()');
   await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await down(); await up();
   await wait(panel,'document.querySelector("#playStatus").innerText.includes("один ход после расчёта")');
   await wait(site,'window.played.length===4');
-  assert.equal(await site.evaluate('window.lastKey'),'F24');
   await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
   await down();
   await site.evaluate('window.reply()');
@@ -214,11 +248,21 @@ try {
   await down(); await delay(700); await up();
   assert.equal(await site.evaluate('window.played.length'),4);
   assert.equal(await site.evaluate('document.querySelector("input").value'),'a');
+  await site.evaluate('document.querySelector("input").value=""');
+  await manual(true);
+  await down();
+  await wait(site,'window.played.length===5');
+  assert.equal(await site.evaluate('window.lastKey'),'F24');
+  await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+  await site.evaluate('window.reply()');
+  await wait(site,'window.played.length===6');
+  await up();
+  await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+  await site.evaluate('window.reply()');
+  await wait(site,'!!document.querySelector("svg[data-key]")');
   await site.evaluate('document.querySelector("input").value="";window.unchanged=0;document.querySelector("input").addEventListener("keyup", e=>{if(e.target.value){window.unchanged++;e.target.value="";e.stopImmediatePropagation()}},true)');
-  await manual();
   await down();
   await wait(site,'window.unchanged===1');
-  await wait(site,'document.activeElement.id==="manual"');
   assert.equal(await panel.evaluate('document.querySelector("#playStatus").innerText.includes("Ctrl зажат")'),false);
   await delay(1900);
   assert.equal(await site.evaluate('window.unchanged'),1);

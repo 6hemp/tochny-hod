@@ -31,42 +31,29 @@
       <div id="line" dir="ltr"></div>
     </section>
     <div class="settings">
-      <div class="row"><label for="duration">Лимит расчёта</label>
-        <select id="duration">
-          <optgroup label="Быстро">
-            <option value="100">0,1 с</option>
-            <option value="200">0,2 с</option>
-            <option value="400">0,4 с</option>
-          </optgroup>
-          <optgroup label="Обычный расчёт">
-            <option value="750">0,75 с</option>
-            <option value="1000">1 с</option>
-            <option value="1500" selected>1,5 с</option>
-          </optgroup>
-          <optgroup label="Подробный анализ">
-            <option value="2000">2 с</option>
-            <option value="4000">4 с</option>
-            <option value="10000">10 с</option>
-          </optgroup>
-          <optgroup label="Вручную">
-            <option value="custom">Своё время</option>
-            <option value="depth">По глубине</option>
-          </optgroup>
-        </select>
-      </div>
-      <div id="limitSettings" hidden>
-        <div class="row">
-          <label for="limit" id="limitLabel">Время, с</label>
-          <input id="limit" type="text" inputmode="decimal" autocomplete="off" aria-describedby="limitHelp">
+      <fieldset class="limits">
+        <legend>Лимит расчёта</legend>
+        <div class="modes">
+          <label><input type="radio" name="mode" value="time" checked><span>По времени</span></label>
+          <label><input type="radio" name="mode" value="depth"><span>По глубине</span></label>
         </div>
-        <p id="limitHelp" role="status"></p>
-      </div>
+        <div class="row preset">
+          <label for="duration" id="presetLabel">Время на ход</label>
+          <select id="duration"></select>
+        </div>
+        <div id="limitSettings" hidden>
+          <div class="row">
+            <label for="limit" id="limitLabel">Время, с</label>
+            <input id="limit" type="text" inputmode="decimal" autocomplete="off" aria-describedby="limitHelp">
+          </div>
+          <p id="limitHelp" role="status"></p>
+        </div>
+      </fieldset>
       <label class="row">Стрелка на доске<input type="checkbox" id="arrows" role="switch" checked></label>
       <section id="single" hidden>
         <label class="row">Ходы по Ctrl<input type="checkbox" id="shortcut" role="switch"></label>
         <p class="note" id="playStatus" role="status"></p>
         <a id="keyboardSettings" href="https://lichess.org/account/preferences/game-behavior#inputMovesWithTheKeyboard" target="_blank" rel="noopener noreferrer" hidden>Настройки ввода ↗</a>
-        <p class="note" id="warning" hidden>Lichess запрещает программные ходы. Подсказки в игре разрешены только против встроенного компьютера.</p>
       </section>
     </div>
   </main>

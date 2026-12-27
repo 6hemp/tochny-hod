@@ -5,23 +5,52 @@ const $ = id => document.getElementById(id);
 const set = (id, value) => { $(id).textContent = value; };
 const prefs = localStorage;
 const duration = $('duration'), input = $('limit');
-duration.value = prefs.duration || '1500';
-if (!duration.value) duration.value = '1500';
+const presets = {
+  time: [[100,200,400], [750,1000,1500], [2000,4000,10000]],
+  depth: [[6,10,15,16,17], [19,20,21], [22,23,28]]
+};
+const groupNames = ['Быстро','Обычный расчёт','Подробный анализ'];
+const modes = document.querySelectorAll('input[name=mode]');
+let mode = prefs.mode === 'depth' || (!prefs.mode && prefs.duration === 'depth') ? 'depth' : 'time';
 let limit;
+
+function renderPresets() {
+  const depth = mode === 'depth';
+  for (const radio of modes) radio.checked = radio.value === mode;
+  set('presetLabel',depth ? 'Глубина поиска' : 'Время на ход');
+  duration.replaceChildren();
+  presets[mode].forEach((values, i) => {
+    const group = document.createElement('optgroup');
+    group.label = groupNames[i];
+    for (const value of values) {
+      const label = depth ? String(value) : String(value/1000).replace('.',',') + ' с';
+      group.append(new Option(label,value));
+    }
+    duration.append(group);
+  });
+  duration.add(new Option(depth ? 'Своя глубина' : 'Своё время','custom'));
+  const saved = depth ? prefs.depthPreset : prefs.duration;
+  duration.value = saved || (depth && prefs.duration === 'depth' ? 'custom' : '');
+  if (!duration.value) duration.value = depth ? '21' : '1500';
+  showLimit();
+}
+
 function showLimit() {
-  const depth = duration.value === 'depth';
+  const depth = mode === 'depth';
   const custom = duration.value === 'custom';
-  $('limitSettings').hidden = !(depth || custom);
-  set('limitLabel',depth ? 'Глубина' : 'Время, с');
+  $('limitSettings').hidden = !custom;
+  set('limitLabel',depth ? 'Полуходы' : 'Время, с');
   input.inputMode = depth ? 'numeric' : 'decimal';
-  const saved = depth ? prefs.depth : prefs.seconds;
-  const raw = depth || custom ? (parseLimit(duration.value,saved) ? saved : depth ? '16' : '1,5') : Number(duration.value)/1000;
-  limit = parseLimit(duration.value,raw);
+  if (custom) {
+    limit = parseLimit(mode,depth ? prefs.depth : prefs.seconds) || parseLimit(mode,depth ? 16 : 1.5);
+  } else {
+    limit = parseLimit(mode,depth ? duration.value : Number(duration.value)/1000);
+  }
   input.value = String(depth ? limit.depth : limit.milliseconds / 1000).replace('.',',');
   input.removeAttribute('aria-invalid');
   set('limitHelp', depth ? 'От 1 до 30 полуходов. До 60 с на позицию.' : 'От 0,01 до 120 с. Например, 0,35.');
 }
-showLimit();
+renderPresets();
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
@@ -30,10 +59,9 @@ let candidate, keyboard = false, boardNotice = '', holding = false, playable = f
 $('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
-  $('keyboardSettings').hidden = !enabled || keyboard;
-  $('warning').hidden = !enabled;
   let text = inputError;
-  if (enabled && !keyboard) text = 'Включите в Lichess ввод ходов с клавиатуры и обновите вкладку с партией.';
+  $('keyboardSettings').hidden = !enabled || keyboard;
+  if (enabled && !keyboard) text = 'Включите ввод ходов с клавиатуры на Lichess и обновите страницу.';
   else if (enabled) text = inputError || boardNotice || 'Нажмите Ctrl для одного хода. Удерживайте для серии.';
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
@@ -237,15 +265,21 @@ $('pause').onclick = () => {
   set('pause',paused ? 'Продолжить' : 'Пауза');
   restart();
 };
+for (const radio of modes) radio.onchange = () => {
+  mode = radio.value;
+  prefs.mode = mode;
+  renderPresets();
+  restart();
+};
 duration.onchange = () => {
-  prefs.duration = duration.value;
+  prefs[mode === 'depth' ? 'depthPreset' : 'duration'] = duration.value;
   showLimit();
   restart();
   if (!$('limitSettings').hidden) { input.focus(); input.select(); }
 };
 function applyLimit() {
-  const next = parseLimit(duration.value,input.value);
-  const depth = duration.value === 'depth';
+  const next = parseLimit(mode,input.value);
+  const depth = mode === 'depth';
   if (!next) {
     input.setAttribute('aria-invalid','true');
     set('limitHelp',depth ? 'Введите целое число от 1 до 30.' : 'Введите от 0,01 до 120 с, до трёх знаков после запятой.');

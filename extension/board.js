@@ -31,10 +31,15 @@
   const cancel = () => { release(); queuedPosition = pending = undefined; restoreFocus(); suppressed = true; };
   const stop = () => { activeGame = hint = undefined; clearTimeout(lease); cancel(); };
   const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
+  // Chessground reuses selection squares and hides them after a move.
+  function hasActiveSelection() {
+    return Array.from(board.querySelectorAll('square.selected, piece.dragging'))
+      .some(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  }
   function usable(field) {
     const focused = document.activeElement;
     return field && !field.value && field.getClientRects().length && document.hasFocus() &&
-      !document.hidden && window.getSelection()?.isCollapsed &&
+      !document.hidden && !window.getSelection()?.toString().trim() &&
       (focused === field || (!focused?.isContentEditable &&
         !focused?.closest('input, textarea, select, [role="textbox"], [role="combobox"]')));
   }
@@ -54,10 +59,11 @@
     hold();
     if (heldSince == null) return;
     const state = snapshot();
+    if (board && hasActiveSelection()) return cancel();
     if (state.id !== activeGame || state.reviewing || !state.pieces) return;
     pressedPosition = stamp(state);
     // Let Lichess handle a short press directly via its normal keyup listener.
-    if (hint && JSON.stringify(state) === displayedKey && !board.querySelector('.selected')) focusField(moveField());
+    if (hint && JSON.stringify(state) === displayedKey) focusField(moveField());
   },true);
   // A pointer event also reports Ctrl if it was held before the panel connected.
   window.addEventListener('pointermove', e => {
@@ -74,12 +80,12 @@
     const held = heldSince != null && performance.now()-heldSince >= holdDelay;
     return chrome.runtime?.id && activeGame === state.id && state.pieces && !state.reviewing &&
       (held || queuedPosition === stamp(state)) && displayedKey === key && usable(moveField()) &&
-      !board.querySelector('.selected');
+      !hasActiveSelection();
   }
   function submit(key, field, san) {
     const state = snapshot();
     if (!chrome.runtime?.id || !usable(field) || state.id !== activeGame || state.reviewing ||
-        !state.pieces || board.querySelector('.selected') || JSON.stringify(state) !== key || consumed === stamp(state)) return;
+        !state.pieces || hasActiveSelection() || JSON.stringify(state) !== key || consumed === stamp(state)) return;
     queuedPosition = pending = pressedPosition = undefined;
     const text = san.replace(/[+#]$/,'');
     const played = consumed = stamp(state);
@@ -102,7 +108,7 @@
       if (!position || !short || !plain(e) || !usable(field)) return;
       const state = snapshot();
       if (state.id !== activeGame || !state.pieces || state.reviewing || stamp(state) !== position ||
-          consumed === position || board.querySelector('.selected')) return;
+          consumed === position || hasActiveSelection()) return;
       const key = JSON.stringify(state);
       if (key === displayedKey && hint && e.target === field) submit(key,field,hint);
       else queuedPosition = position;
