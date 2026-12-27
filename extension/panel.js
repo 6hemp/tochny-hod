@@ -1,4 +1,4 @@
-import { verifyGame, position, matchBoard } from './chess-core.js';
+import { position, matchBoard } from './chess-core.js';
 import { search } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -8,28 +8,80 @@ $('duration').value = prefs.duration || '1500';
 $('arrows').checked = prefs.arrows !== 'false';
 
 let paused = false, currentTab, currentKey, arrow, analysis, previous, previousId;
+let attached, inputError = '';
 let candidate, keyboard = false, boardNotice = '', holding = false, playable = false;
-$('shortcut').checked = prefs.shortcut === 'true';
+$('shortcut').checked = prefs.holdCtrl === 'true';
 function controls() {
   const enabled = $('shortcut').checked;
   $('keyboardSettings').hidden = !enabled || keyboard;
   $('warning').hidden = !enabled;
-  let text = '';
+  let text = inputError;
   if (enabled && !keyboard) text = 'Включите в Lichess ввод ходов с клавиатуры и обновите вкладку с партией.';
-  else if (enabled) text = boardNotice || (holding
-    ? (candidate ? 'Отпустите Ctrl для хода ' + candidate.san + '.' : 'Ctrl зажат. Идёт расчёт…')
-    : candidate ? 'Нажмите и отпустите Ctrl для хода ' + candidate.san + '.' : '');
+  else if (enabled) text = inputError || boardNotice || (holding
+    ? (playable ? 'Ctrl зажат. Сыграю, когда ход будет готов.' : 'Ctrl зажат. Жду своей очереди.')
+    : 'Удерживайте Ctrl на странице партии для автоматических ходов.');
   if ($('playStatus').textContent !== text) set('playStatus',text);
 }
 $('shortcut').onchange = () => {
-  prefs.shortcut = $('shortcut').checked;
+  prefs.holdCtrl = $('shortcut').checked;
+  inputError = '';
+  if (!$('shortcut').checked) disconnect();
   controls();
   sync();
 };
 
+function disconnect() {
+  const target = attached;
+  attached = undefined;
+  if (target) chrome.debugger.detach(target).catch(() => {});
+}
+function disableInput(text) {
+  inputError = text;
+  $('shortcut').checked = false;
+  prefs.holdCtrl = 'false';
+  disconnect();
+  controls();
+}
+chrome.debugger.onDetach.addListener(source => {
+  if (attached && source.tabId === attached.tabId) {
+    attached = undefined;
+    disableInput('Chrome отключил отладчик. Ввод остановлен.');
+  }
+});
+
+// Only the side panel can issue this fixed keyboard command. The page never
+// chooses a debugger target, method or parameters.
+async function playHeld(tab, key, round) {
+  const valid = () => round === generation && !paused && currentTab === tab.id && currentKey === key &&
+    $('shortcut').checked && playable && candidate;
+  if (!valid()) return;
+  const stillActive = async () => {
+    const active = await chrome.tabs.get(tab.id);
+    return valid() && active.active && active.url === tab.url && active.url.startsWith('https://lichess.org/');
+  };
+  try {
+    if (!attached) {
+      if (!await stillActive()) return;
+      const target = {tabId:tab.id};
+      await chrome.debugger.attach(target,'1.3');
+      attached = target;
+    }
+    if (attached?.tabId !== tab.id || !await stillActive()) return disconnect();
+    const prepared = await chrome.tabs.sendMessage(tab.id,{type:'prepare',key,san:candidate.san});
+    if (prepared && valid() && attached?.tabId === tab.id) {
+      await chrome.debugger.sendCommand(attached,'Input.dispatchKeyEvent',{
+        type:'keyUp', key:'F24', code:'F24', windowsVirtualKeyCode:135, modifiers:2
+      });
+    }
+  } catch {
+    if (valid()) disableInput('Не удалось подключить ввод. Закройте DevTools и включите Ctrl снова.');
+    else disconnect();
+  }
+}
+
 function cancel() {
   analysis?.abort();
-  if (currentTab && (playable || arrow)) {
+  if (currentTab && currentKey) {
     chrome.tabs.sendMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
   }
   currentKey = arrow = candidate = undefined;
@@ -39,6 +91,7 @@ function cancel() {
   controls();
 }
 function reset() {
+  disconnect();
   cancel();
   previousId = previous = currentTab = undefined;
 }
@@ -53,19 +106,17 @@ function message(title, details = '', context = 'Ожидание', turn = '') {
 }
 
 function analyse(state) {
-  if (state.kind === 'blocked') return message('Подсказки отключены', 'Не удалось подтвердить игру со встроенным компьютером Lichess.');
+  if (state.kind === 'variant') return message('Другой вариант шахмат','Движок рассчитан на стандартные правила.');
   if (state.kind === 'over') return message('Партия завершена', 'Перейдите на доску анализа, чтобы разобрать варианты.');
   if (state.kind === 'hidden') return message('Вкладка неактивна');
-  if (state.kind === 'missing') return message('Доска не найдена', 'Откройте доску анализа или начните партию с компьютером.');
-  const training = state.kind === 'ai';
-  const context = state.reviewing ? 'Просмотр партии' : training ? 'Против компьютера' : 'Доска анализа';
-  let game, verified;
-  if (training) {
-    try { verified = verifyGame(state.local,state.id); }
-    catch (error) { return message('Подсказки отключены',error.message); }
+  if (state.kind === 'missing') return message('Доска не найдена', 'Откройте партию или доску анализа.');
+  const live = state.kind === 'game';
+  const context = state.reviewing ? 'Просмотр партии' : live ? 'Партия' : 'Доска анализа';
+  let game;
+  if (live) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
-    game = matchBoard(state, verified, previous);
+    game = matchBoard(state, previous);
     if (!game) return message(state.pieces ? 'Не определена очередь хода' : 'Обновляю доску…',state.pieces ? 'Проверьте видимость списка ходов.' : '',context);
     previous = game;
     $('single').hidden = !!state.reviewing;
@@ -78,9 +129,8 @@ function analyse(state) {
   if (game.isCheckmate()) return message('Мат', '', context, turn);
   if (game.isStalemate()) return message('Пат', '', context, turn);
   if (game.isInsufficientMaterial()) return message('Недостаточно материала для мата', '', context, turn);
-  if (training && !state.reviewing && game.turn() !== verified.color) return message('Ход компьютера', 'Подсказка появится после ответа соперника.',context,turn);
-  playable = training && !state.reviewing;
-  if (playable && $('shortcut').checked) queueMicrotask(sync);
+  playable = live && !state.reviewing && game.turn() === state.color;
+  if (live && !state.reviewing && !playable) return message('Ход соперника', 'Расчёт начнётся после ответа.',context,turn);
   message('Ищу лучший ход…','',context,turn);
   const { signal } = analysis = new AbortController();
   search(game, Number($('duration').value), signal, ({depth, score}) => {
@@ -88,7 +138,7 @@ function analyse(state) {
   }).then(result => {
     if (signal.aborted) return;
     arrow = result.uci;
-    if (training && !state.reviewing) {
+    if (playable) {
       candidate = {san:result.san};
       controls();
     }
@@ -113,15 +163,16 @@ async function sync() {
     if (currentTab !== tab?.id) { reset(); currentTab = tab?.id; }
     if (!tab?.url?.startsWith('https://lichess.org/')) {
       if (currentKey !== 'outside') {
+        disconnect();
         cancel();
         currentKey = 'outside';
-        message('Откройте Lichess','Начните игру с компьютером или выберите доску анализа по ссылке ниже.');
+        message('Откройте Lichess','Откройте партию или доску анализа.');
       }
       return;
     }
     const request = {
-      type:'position', key:currentKey, enabled:playable && $('shortcut').checked,
-      arrow:$('arrows').checked ? arrow : null, play:$('shortcut').checked ? candidate?.san : null
+      type:'position', key:currentKey, enabled:$('shortcut').checked,
+      arrow:$('arrows').checked ? arrow : null
     };
     let response;
     try { response = await chrome.tabs.sendMessage(tab.id,request); }
@@ -136,13 +187,18 @@ async function sync() {
     boardNotice = response.notice;
     holding = response.holding;
     controls();
-    if (currentKey === key) return;
+    if (!holding || !$('shortcut').checked) disconnect();
+    if (currentKey === key) {
+      if (response.ready && request.enabled && candidate) await playHeld(tab,key,round);
+      return;
+    }
     cancel();
     currentKey = key;
     analyse(state);
   } catch {
     if (round !== generation) return;
     if (currentKey !== 'other') {
+      disconnect();
       cancel();
       currentKey = 'other';
       message('Не удалось подключиться','Проверьте доступ расширения к lichess.org и обновите вкладку с партией.');
@@ -165,9 +221,9 @@ $('duration').onchange = () => { prefs.duration = $('duration').value; cancel();
 $('arrows').onchange = () => { prefs.arrows = $('arrows').checked; sync(); };
 chrome.tabs.onActivated.addListener(restart);
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === currentTab && change.status === 'loading') restart();
+  if (id === currentTab && (change.status === 'loading' || (change.url && !change.url.startsWith('https://lichess.org/')))) restart();
 });
 
 window.addEventListener('pagehide',reset);
 sync();
-setInterval(sync,350);
+setInterval(sync,250);

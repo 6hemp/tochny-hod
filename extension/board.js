@@ -5,66 +5,80 @@
   const gamePath = /^\/(?:game\/)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4}|\/(?:white|black))?\/?$/;
   let id, analysis, board;
   const roles = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
-  let overlay, expiry, candidate, lease, cachedInit, cachedGame;
-  let pressed, armedKey, consumedKey, displayedKey, notice = '';
+  let overlay, expiry, lease, cachedInit, cachedGame;
+  let activeGame, heldSince, suppressed = false, pending, consumed, displayedKey, notice = '';
   const moveField = () => document.querySelector('.keyboard-move input.ready:not([disabled]):not([readonly])');
-  const cancelTap = () => { pressed = undefined; };
-  const plainControl = e => e.isTrusted && e.key === 'Control' && !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
-  for (const name of ['pointerdown','wheel','contextmenu','pagehide']) {
-    window.addEventListener(name, cancelTap, {capture:true, passive:true});
+  const release = () => { heldSince = pending = undefined; };
+  const cancel = () => { release(); suppressed = true; };
+  const stop = () => { activeGame = undefined; clearTimeout(lease); release(); };
+  const plain = e => !e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing;
+  function usable(field) {
+    return field && !field.value && field.getClientRects().length && document.hasFocus() &&
+      !document.hidden && window.getSelection()?.isCollapsed && !board?.querySelector('square.selected') &&
+      (document.activeElement === field || document.activeElement === document.body || board?.contains(document.activeElement));
   }
-  window.addEventListener('blur',cancelTap);
-  document.addEventListener('visibilitychange',cancelTap);
+  function hold() {
+    if (!suppressed && activeGame && heldSince == null && usable(moveField())) heldSince = performance.now();
+  }
+  for (const name of ['pointerdown','wheel','contextmenu','pagehide']) {
+    window.addEventListener(name, cancel, {capture:true, passive:true});
+  }
+  window.addEventListener('blur',cancel);
+  document.addEventListener('visibilitychange',cancel);
   window.addEventListener('keydown', e => {
-    if (e.repeat && plainControl(e) && pressed?.code === e.code) return;
-    if (!armedKey || !plainControl(e) || pressed || consumedKey === armedKey) return cancelTap();
-    const field = moveField();
-    if (!field || field.value || !field.getClientRects().length || !window.getSelection().isCollapsed) return;
-    if (e.target !== field && e.target !== document.body && !board?.contains(e.target)) return;
-    if (JSON.stringify(snapshot()) !== armedKey || board.querySelector('square.selected')) return;
-    field.focus({preventScroll:true});
-    if (document.activeElement === field) pressed = {key:armedKey,field,code:e.code};
+    if (!e.isTrusted) return;
+    if (e.key !== 'Control' || !plain(e)) return cancel();
+    if (!e.repeat) suppressed = false;
+    hold();
   },true);
-  // A press may start before Stockfish finishes. Only the matching release can
-  // supply a move, and only if the visible position has not changed.
-  window.addEventListener('keyup', e => {
-    const tap = pressed;
-    cancelTap();
-    if (!tap || !chrome.runtime?.id || !plainControl(e) || e.code !== tap.code ||
-        tap.field !== e.target || tap.field.value || !candidate || tap.key !== candidate.key ||
-        armedKey !== tap.key || JSON.stringify(snapshot()) !== candidate.key ||
-        board.querySelector('square.selected')) return;
-    const field = tap.field;
-    const text = candidate.san.replace(/[+#]$/,'');
-    const key = consumedKey = candidate.key;
-    field.value = text;
-    notice = 'Жду обновления позиции…';
-    setTimeout(() => {
-      if (field.value === text) field.value = '';
-      if (consumedKey === key) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте или сделайте ход вручную.';
-    },1200);
+  // A pointer event also reports Ctrl if it was held before the panel connected.
+  window.addEventListener('pointermove', e => {
+    if (!e.isTrusted) return;
+    if (!e.ctrlKey) { suppressed = false; release(); }
+    else if (!e.buttons && plain(e)) hold();
   },true);
 
-  // Only expose the AI level, side, and public moves. The bootstrap data can
-  // also contain private player IDs, which must stay in the page.
+  const stamp = state => [state.id,state.ply,state.pieces].join(':');
+  function ready(key) {
+    return chrome.runtime?.id && activeGame && heldSince != null && performance.now()-heldSince >= 300 &&
+      displayedKey === key && usable(moveField());
+  }
+  // Fill the move only during the specific Chrome keyboard event requested by
+  // the panel. Nothing is left queued in the input if Ctrl is released early.
+  window.addEventListener('keyup', e => {
+    if (!e.isTrusted) return;
+    if (e.key === 'Control') { suppressed = false; release(); return; }
+    if (e.key !== 'F24') return cancel();
+    const job = pending;
+    pending = undefined;
+    if (!job || !plain(e) || !ready(job.key) || performance.now() > job.until ||
+        e.target !== job.field || job.field !== moveField()) return;
+    const state = snapshot();
+    if (state.id !== activeGame || JSON.stringify(state) !== job.key || consumed === stamp(state)) return;
+    const text = job.san.replace(/[+#]$/,'');
+    const played = consumed = stamp(state);
+    job.field.value = text;
+    notice = 'Жду обновления позиции…';
+    setTimeout(() => {
+      if (job.field.value === text) job.field.value = '';
+      if (consumed === played) notice = 'Доска не изменилась. Проверьте подтверждение хода на сайте.';
+    },1500);
+  },true);
+
+  // The page can contain private player IDs. Only read the board, side and moves.
   function localGame() {
     try {
       const el = document.getElementById('page-init-data');
       if (cachedInit === el && cachedGame?.id === id) return cachedGame;
       const init = JSON.parse(el?.textContent || 'null');
-      const data = [init?.data, init?.round?.data, init?.round, init?.opts?.data, init].find(x => x?.game?.id === id && x?.opponent);
+      const data = [init?.data, init?.round?.data, init?.round, init?.opts?.data, init].find(x => x?.game?.id === id);
       if (!data) return;
-      if (data.player?.spectator || data.opponent.user || data.game.rated) return false;
-      const {game, opponent} = data;
-      const color = opponent.color || ({white:'black', black:'white'})[data.player?.color];
-      const level = opponent.ai ?? opponent.aiLevel;
-      if (!['white','black'].includes(color) || opponent.user || !Number.isInteger(level)) return;
       const steps = Array.isArray(data.steps) ? data.steps : [];
-      const moves = steps.map(s => s.uci).filter(Boolean).join(' ');
       cachedInit = el;
       return cachedGame = {
-        id, variant:game.variant?.key || game.variant, status:game.status?.name || (game.status?.id === 20 ? 'started' : game.status),
-        players:{[color]:{aiLevel:level}}, moves, fen:game.fen,
+        id, color:data.player?.color, spectator:!!data.player?.spectator,
+        variant:data.game.variant?.key || data.game.variant,
+        initialMoves:steps.map(s => s.uci).filter(Boolean), initialFen:data.game.fen,
         positions:Object.fromEntries(steps.filter(s => Number.isInteger(s.ply) && s.fen).map(s => [s.ply,s.fen]))
       };
     } catch { return; }
@@ -117,20 +131,6 @@
     return {ply, reviewing:!!reviewing, moves:offset ? [] : moves.slice(0,ply)};
   }
 
-  // Some pages no longer retain their initial JSON after loading. Require the
-  // native AI name in both the game header and title, plus the player's route.
-  function readAI(root, flipped) {
-    const data = localGame();
-    if (data !== undefined) return data;
-    if (!/^\/(?:game\/)?[A-Za-z0-9]{12}\/?$/.test(location.pathname)) return;
-    const pattern = /\bStockfish\s+(?:level|уровня?|уровень)\s+([1-8])\b/i;
-    const level = document.title.match(pattern)?.[1];
-    if (!level || root.innerText.match(pattern)?.[1] !== level) return;
-    const pov = document.querySelector('a[href*="/'+id+'/black/analysis"], a[href*="/'+id+'/white/analysis"]');
-    const black = pov ? pov.pathname.endsWith('/black/analysis') : flipped;
-    return {id, variant:'standard', status:'started', players:{[black?'white':'black']:{aiLevel:Number(level)}}};
-  }
-
   function placement(board, flipped) {
     const rect = board.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -165,16 +165,19 @@
         .map(el => el.value.trim()).find(v => /^[prnbqkPRNBQK1-8/]+ [wb] /.test(v));
       return { kind: 'analysis', fen, flipped };
     }
-    const local = readAI(root,flipped);
-    if (!local) return {kind:'blocked'};
+    const local = localGame();
+    if (local?.variant && !['standard','fromPosition'].includes(local.variant)) return {kind:'variant'};
     if (root.querySelector('.result-wrap, .rcontrols .result, .rstatus .result')) return { kind: 'over' };
     const history = historyState(root);
-    const {positions,...info} = local;
+    const pov = document.querySelector('a[href*="/'+id+'/black/analysis"], a[href*="/'+id+'/white/analysis"]');
+    const color = local?.color === 'black' ? 'b' : local?.color === 'white' ? 'w' :
+      (pov ? pov.pathname.endsWith('/black/analysis') : flipped) ? 'b' : 'w';
     const turnText = document.title;
     const yourTurn = history.ply != null ? undefined : /ваш ход|your turn/i.test(turnText) ? true :
       /ход соперника|waiting for opponent|opponent.s turn/i.test(turnText) ? false : undefined;
-    return {kind:'ai', id, local:info, flipped, pieces:placement(board,flipped), ...history,
-      fen:positions?.[history.ply], yourTurn};
+    return {kind:'game', id, color, flipped, pieces:placement(board,flipped), ...history,
+      reviewing:history.reviewing || !!local?.spectator, initialFen:local?.initialFen, initialMoves:local?.initialMoves,
+      fen:local?.positions?.[history.ply], yourTurn};
   }
 
   function clear() {
@@ -217,34 +220,40 @@
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'stop' && message.key === displayedKey) {
-      armedKey = candidate = undefined;
-      cancelTap();
+      stop();
       clear();
       reply(true);
       return;
+    }
+    if (message.type === 'prepare') {
+      const field = moveField();
+      if (!ready(message.key) || !/^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(message.san)) return reply(false);
+      field.focus({preventScroll:true});
+      const state = snapshot();
+      if (!ready(message.key) || document.activeElement !== field || state.id !== activeGame ||
+          state.reviewing || !state.pieces || stamp(state) === consumed || JSON.stringify(state) !== message.key) return reply(false);
+      pending = {key:message.key, field, san:message.san, until:performance.now()+600};
+      return reply(true);
     }
     if (message.type !== 'position') return;
     const state = snapshot();
     const key = JSON.stringify(state);
     displayedKey = key;
-    if (consumedKey !== key) { consumedKey = undefined; notice = ''; }
-    if (state.kind === 'ai' && !state.reviewing && state.pieces && message.enabled && key === message.key) {
-      if (armedKey !== key) cancelTap();
-      armedKey = key;
-      clearTimeout(lease);
-      lease = setTimeout(() => {candidate = armedKey = undefined; cancelTap();},1400);
-    } else {
-      armedKey = undefined;
-      cancelTap();
+    if (state.kind === 'game' && state.pieces && !state.reviewing && stamp(state) !== consumed) {
+      consumed = undefined;
+      notice = '';
     }
-    if (armedKey && message.play &&
-        /^(?:[KQRBN]?[a-h1-8]{0,2}x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?$/.test(message.play)) {
-      if (candidate?.key !== key || candidate.san !== message.play) candidate = {key, san:message.play};
-    } else candidate = undefined;
-    if (message.arrow && key === message.key && (state.kind === 'ai' || state.kind === 'analysis')) {
+    if (message.enabled && state.kind === 'game' && !state.reviewing) {
+      if (activeGame !== state.id) release();
+      activeGame = state.id;
+      clearTimeout(lease);
+      lease = setTimeout(stop,1800);
+    } else stop();
+    if (message.arrow && key === message.key && (state.kind === 'game' || state.kind === 'analysis')) {
       draw(message.arrow, state.flipped);
     } else clear();
-    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:!!pressed});
+    reply({state, key, keyboard:!!moveField()?.getClientRects().length, notice, holding:heldSince != null,
+      ready:!!(state.pieces && ready(key) && stamp(state) !== consumed)});
   });
   document.addEventListener('visibilitychange', clear);
 })();

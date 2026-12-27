@@ -33,6 +33,7 @@ try {
   const site = await tab();
   let fixture;
   site.on(async event => {
+    if (event.method==='Runtime.exceptionThrown') errors.push(event.params.exceptionDetails);
     if (event.method==='Fetch.requestPaused') {
       const path = new URL(event.params.request.url).pathname;
       let body=fixture, type='text/html; charset=utf-8';
@@ -46,6 +47,7 @@ try {
       site.send('Fetch.fulfillRequest',{requestId:event.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:type}],body:Buffer.from(body).toString('base64')});
     }
   });
+  await site.send('Runtime.enable');
   await site.send('Fetch.enable',{patterns:[{urlPattern:'https://lichess.org/*'}]});
   fixture = '<main class="analyse"><div class="analyse__board"><cg-board></cg-board></div><div class="analyse__underboard"><input value="7k/5Q2/6K1/8/8/8/8/8 w - - 0 1"></div></main>';
   await site.go('https://lichess.org/analysis');
@@ -68,26 +70,25 @@ try {
   const names = {p:'pawn',q:'queen',k:'king',r:'rook',b:'bishop',n:'knight'};
   const pieces = game.board().flat().map((p,i) => p ?
     '<piece style="position:absolute;width:50px;height:50px;left:'+((63-i)%8*50)+'px;top:'+Math.floor((63-i)/8)*50+'px" class="'+(p.color==='w'?'white':'black')+' '+names[p.type]+'"></piece>':'').join('');
-  fixture = '<script id="page-init-data" type="application/json">'+JSON.stringify({data:{game:{id:'Computer',variant:{key:'standard'},status:{name:'started'}},opponent:{color:'black',ai:3}}})+'</script><main class="round__app"><div class="main-board orientation-black"><cg-board style="position:relative;display:block;width:400px;height:400px">'+pieces+'</cg-board></div><rm6><l4x><kwdb>e4</kwdb><kwdb>e5</kwdb></l4x></rm6></main>';
+  fixture = '<script id="page-init-data" type="application/json">'+JSON.stringify({data:{game:{id:'Computer',variant:{key:'standard'},status:{name:'started'}},player:{color:'white'}}})+'</script><main class="round__app"><div class="main-board orientation-black"><cg-board style="position:relative;display:block;width:400px;height:400px">'+pieces+'</cg-board></div><rm6><l4x><kwdb>e4</kwdb><kwdb>e5</kwdb></l4x></rm6></main>';
   await site.go('https://lichess.org/Computer');
-  await wait(panel,'document.querySelector("#context").textContent==="Против компьютера" && !document.querySelector("#move").hidden');
+  await wait(panel,'document.querySelector("#context").textContent==="Партия" && !document.querySelector("#move").hidden');
   await wait(site,'!!document.querySelector("svg[data-key$=true]")');
-  console.log('Chrome • AI',await panel.evaluate('document.querySelector("#answer").innerText'));
-  const local={data:{game:{id:'LocalAI2',variant:{key:'standard'},status:{name:'started'}},opponent:{color:'black',ai:2}}};
+  console.log('Chrome • flipped board',await panel.evaluate('document.querySelector("#answer").innerText'));
+  const local={data:{game:{id:'LocalAI2',variant:{key:'standard'},status:{name:'started'}},player:{color:'white'}}};
   fixture = fixture.replace(/<script.*?<\/script>/,'') + '<script id="page-init-data" type="application/json">'+JSON.stringify(local)+'</script>';
   await site.go('https://lichess.org/LocalAI2');
   await wait(site,'!!document.querySelector("svg[data-key$=true]")');
+  fixture = fixture.replace(/<script.*?<\/script>/,'').replace('<rm6>', '<a href="/AnyBot01/white/analysis#2"></a><rm6>');
   await site.go('https://lichess.org/AnyBot01');
-  await wait(panel,'document.querySelector("#message").textContent.includes("отключены")');
-  assert.equal(await site.evaluate('!!document.querySelector("svg[data-key]")'),false);
+  await wait(site,'!!document.querySelector("svg[data-key]")');
   assert.deepEqual(errors,[]);
-  console.log('Chrome • blocked unverified game, no API requests');
+  console.log('Chrome • no opponent metadata, no API requests');
 
-  // Same route, language, orientation, opening move and opponent as the reported case.
-  fixture = `<!doctype html><meta charset="utf-8"><title>Ваш ход - Игра Stockfish level 8 • lichess.org</title>
+  fixture = `<!doctype html><meta charset="utf-8"><title>Ваш ход • lichess.org</title>
   <link rel="stylesheet" href="/assets/chessground.base.css">
   <main class="round"><div class="main-board" style="width:440px;height:440px"></div>
-  <div>Stockfish уровня 8</div><a href="/game/TestAi42/black/analysis#1">Анализировать</a>
+  <a href="/game/TestAi42/black/analysis#1">Анализировать</a>
   <l4x><kwdb>Nf3</kwdb></l4x><div class="keyboard-move"><input class="ready"></div></main>
   <script type="module">
     import {Chessground} from '/dist/chessground.js';
@@ -98,22 +99,25 @@ try {
       fen:game.fen(),turnColor:'black',orientation:'black',animation:{enabled:false}
     });
     window.played=[];
-    // Minimal keyboard form fixture. Chrome dispatches the user's physical key.
+    function makeMove(san) {
+      const move=game.move(san);
+      board.set({fen:game.fen(),turnColor:game.turn()==='w'?'white':'black'});
+      document.querySelector('a').hash='#'+game.history().length;
+      document.querySelector('l4x').insertAdjacentHTML('beforeend','<kwdb>'+move.san+'</kwdb>');
+      return move.san;
+    }
+    window.reply=()=>makeMove(game.moves()[0]);
     document.querySelector('input').addEventListener('keyup', e=>{
       if(!e.isTrusted || !e.target.value) return;
-      const move=game.move(e.target.value);
-      window.played.push(move.san);
-      board.move(move.from,move.to);
+      if(e.target.value.length===1) return; // still typing a move
+      window.played.push(makeMove(e.target.value));
       e.target.value='';
-      document.querySelector('a').hash='#2';
-      document.querySelector('l4x').insertAdjacentHTML('beforeend','<kwdb>'+move.san+'</kwdb>');
     });
   </script>`;
   await site.go('https://lichess.org/game/TestAi42XXXX');
   await wait(site,'!!window.played');
   await wait(site,'!!document.querySelector("svg[data-key$=true]")');
   await wait(panel,'document.querySelector("#turn").innerText.toLowerCase()==="ход чёрных"');
-  const best = await panel.evaluate('document.querySelector("#san").textContent');
   const key = (type,key,code,modifiers=0) => site.send('Input.dispatchKeyEvent',{type,key,code,modifiers});
   const down = () => key('keyDown','Control','ControlLeft',2);
   const up = () => key('keyUp','Control','ControlLeft');
@@ -128,17 +132,44 @@ try {
   await wait(panel,'!document.querySelector("#message").hidden && document.querySelector("#message").textContent.includes("Ищу")');
   await delay(150);
   await down();
-  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Отпустите Ctrl")');
-  await delay(1000);
-  assert.deepEqual(await site.evaluate('window.played'),[]);
-  const heldBest = await panel.evaluate('document.querySelector("#san").textContent');
-  await up();
+  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
   await wait(site,'window.played.length===1');
-  await down(); await up();
+  const heldBest = await panel.evaluate('document.querySelector("#san").textContent');
   assert.deepEqual(await site.evaluate('window.played'),[heldBest]);
-  await wait(panel,'document.querySelector("#message").textContent==="Ход компьютера"');
+  await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+  await site.evaluate('window.reply()');
+  await wait(site,'window.played.length===2');
+  await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+  await up();
+  await site.evaluate('window.reply()');
+  await wait(site,'!!document.querySelector("svg[data-key]")');
+  await delay(700);
+  assert.equal(await site.evaluate('window.played.length'),2);
+  await down(); await delay(70); await up();
+  await delay(600);
+  assert.equal(await site.evaluate('window.played.length'),2);
+  await down(); await wait(site,'window.played.length===3'); await up();
+  await wait(panel,'document.querySelector("#message").textContent==="Ход соперника"');
+  await down();
+  await wait(panel,'document.querySelector("#playStatus").innerText.includes("Ctrl зажат")');
+  await site.evaluate('window.reply()');
+  await wait(panel,'document.querySelector("#message").textContent.includes("Ищу")');
+  await up();
+  await wait(site,'!!document.querySelector("svg[data-key]")');
+  await delay(600);
+  assert.equal(await site.evaluate('window.played.length'),3);
+  await site.evaluate('document.querySelector("input").value="a"');
+  await down(); await delay(700); await up();
+  assert.equal(await site.evaluate('window.played.length'),3);
+  assert.equal(await site.evaluate('document.querySelector("input").value'),'a');
+  await site.evaluate('document.querySelector("input").value="";window.unchanged=0;document.querySelector("input").addEventListener("keyup", e=>{if(e.target.value){window.unchanged++;e.target.value="";e.stopImmediatePropagation()}},true)');
+  await down();
+  await wait(site,'window.unchanged===1');
+  await delay(1900);
+  assert.equal(await site.evaluate('window.unchanged'),1);
+  await up();
   assert.deepEqual(errors,[]);
-  console.log('Chrome • Ctrl+C ignored, no move while held, release plays one move',heldBest);
+  console.log('Chrome • Ctrl+C ignored, two moves while held, release stops, ready move on next hold',await site.evaluate('window.played'));
 
   const san = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2'.split(' ');
   const page = fixture;
@@ -168,7 +199,7 @@ try {
   await site.go('https://lichess.org/game/TestAi42XXXX');
   await wait(panel,'document.querySelector("#context").textContent==="Просмотр партии" && !document.querySelector("#move").hidden');
   await legalAt(8);
-  await down(); await up();
+  await down(); await delay(750); await up();
   assert.deepEqual(await site.evaluate('window.played'),[]);
   fixture = createFixture(17,'');
   await site.go('https://lichess.org/game/TestAi42XXXX');

@@ -1,17 +1,5 @@
 import { Chess, DEFAULT_POSITION } from './vendor/chess.js';
 
-export function verifyGame(game, id) {
-  if (game?.id !== id || !/^[a-zA-Z0-9]{8}$/.test(id)) throw Error('Не удалось подтвердить номер партии.');
-  if (game.variant !== 'standard') throw Error('Поддерживаются только классические правила шахмат.');
-  if (game.status !== 'started') throw Error('Для разбора позиции откройте доску анализа.');
-  const ai = ['white', 'black'].filter(color => {
-    const p = game.players?.[color];
-    return !p?.user && Number.isInteger(p?.aiLevel) && p.aiLevel >= 1 && p.aiLevel <= 8;
-  });
-  if (ai.length !== 1) throw Error('Подсказки отключены. Соперник должен быть встроенным компьютером Lichess.');
-  return { id, color: ai[0] === 'white' ? 'b' : 'w', moves: game.moves?.split(/\s+/).filter(Boolean) || [], fen:game.fen };
-}
-
 export function position(fen = DEFAULT_POSITION) {
   if (typeof fen !== 'string' || fen.length > 120 || !/^[prnbqkPRNBQK1-8/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36])(?: \d{1,4} [1-9]\d{0,4})?$/.test(fen)) {
     throw Error('Некорректная запись позиции.');
@@ -49,12 +37,12 @@ function atPly(game) {
 
 // The board is authoritative. History is useful for special rights, but isn't
 // required to open a position. Never attach a FEN from a different ply.
-export function matchBoard(state, verified, previous) {
-  if (state.kind !== 'ai' || state.id !== verified?.id || !state.pieces) return null;
+export function matchBoard(state, previous) {
+  if (state.kind !== 'game' || !state.pieces) return null;
   const ply = Number.isSafeInteger(state.ply) && state.ply >= 0 ? state.ply : undefined;
   const matches = g => g.fen().split(' ')[0] === state.pieces && (ply == null || atPly(g) === ply);
-  for (const fen of [state.fen, verified.fen]) {
-    if (!fen || fen.split(' ')[0] !== state.pieces) continue;
+  for (const fen of [state.fen, state.initialFen]) {
+    if (typeof fen !== 'string' || fen.split(' ')[0] !== state.pieces) continue;
     try {
       const game = position(fen);
       if (matches(game)) return game;
@@ -65,7 +53,7 @@ export function matchBoard(state, verified, previous) {
       if (move.after.split(' ')[0] === state.pieces) return position(move.after);
     }
   }
-  for (const moves of [state.moves, verified.moves]) {
+  for (const moves of [state.moves, state.initialMoves]) {
     if (!moves?.length || (ply != null && moves.length < ply)) continue;
     try {
       const game = replay(moves.slice(0,ply));
@@ -80,7 +68,7 @@ export function matchBoard(state, verified, previous) {
     }
   }
   const turn = ply != null ? (ply % 2 ? 'b' : 'w') :
-    state.yourTurn === true ? verified.color : state.yourTurn === false ? (verified.color === 'w' ? 'b' : 'w') : undefined;
+    state.yourTurn === true ? state.color : state.yourTurn === false ? (state.color === 'w' ? 'b' : 'w') : undefined;
   if (!turn || ply === 0) return null;
   // Without a score sheet or exact FEN, castling and en passant cannot be
   // deduced from piece placement alone. Exclude both rather than invent rights.
