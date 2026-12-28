@@ -2,6 +2,18 @@
 const languages = ['ru','en','fr'];
 export const messages = {
   name: ["Точный ход","Precise Move","Coup précis"],
+  updatesTitle: ["Обновления","Updates","Mises à jour"],
+  closeUpdates: ["Закрыть","Close","Fermer"],
+  installedVersion: ["Установлена версия","Installed version","Version installée"],
+  newerVersion: ["Доступна версия","Version available","Version disponible"],
+  updateButton: ["Обновить до","Update to","Mise à jour"],
+  checkingUpdate: ["Проверяю GitHub…","Checking GitHub…","Vérification sur GitHub…"],
+  noUpdate: ["Установлена актуальная версия.","You’re up to date.","Votre version est à jour."],
+  updateFailed: ["Не удалось проверить GitHub. Повторите позже.","Couldn’t check GitHub. Try again later.","Impossible de vérifier GitHub. Réessayez plus tard."],
+  checkUpdate: ["Проверить сейчас","Check now","Vérifier maintenant"],
+  downloadUpdate: ["Скачать ZIP","Download ZIP","Télécharger le ZIP"],
+  releasePage: ["Открыть релиз","View release","Voir la version"],
+  updateHelp: ["Распакуйте ZIP и замените файлы в папке extension. На странице chrome://extensions/ перезагрузите расширение и обновите вкладки с досками.","Extract the ZIP and replace the files in the extension folder. Reload the extension at chrome://extensions/ and refresh the board tabs.","Extrayez le ZIP et remplacez les fichiers du dossier extension. Rechargez l’extension sur chrome://extensions/ puis actualisez les onglets des échiquiers."],
   language: ["Язык","Language","Langue"],
   donate: ["Поддержать автора на Boosty","Support the creator on Boosty","Soutenir l’auteur sur Boosty"],
   background: ["Фоновый режим","Run in background","Mode arrière-plan"],

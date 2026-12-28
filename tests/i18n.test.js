@@ -33,7 +33,7 @@ test('Menu flags, panel strings and Chrome metadata exist for every language',()
 });
 
 test('Boosty opens the donation page directly from the footer',()=>{
-  const links=[...html.matchAll(/<a\s[^>]+>/g)];
+  const links=[...html.matchAll(/<a\s[^>]+>/g)].filter(link=>link.index>html.indexOf('<footer>'));
   assert.equal(links.length,1);
   assert.match(links[0][0],/href="https:\/\/boosty\.to\/bhemp\/donate"/);
   assert.match(links[0][0],/target="_blank" rel="noopener noreferrer"/);
@@ -57,7 +57,7 @@ test('Spacing fills the available height up to the roomy layout, including wrapp
 });
 
 const noop=()=>{};
-function view(prefs,search) {
+function view(prefs,search,check=async()=>({installed:'2.2.3'})) {
   const elements={},events={};
   let nextId=0;
   function el(id) {
@@ -76,11 +76,40 @@ function view(prefs,search) {
     document:{body:el('body'),documentElement:{},getElementById:el,createElement:()=>el(++nextId),
       querySelectorAll:selector=>selector==='[data-language]'?buttons:selector==='[data-i18n]'?labels:[]},
     Option:class {constructor(text,value){this.text=text;this.value=value;}},
-    chrome:{runtime:{connect:()=>port}}
+    chrome:{runtime:{connect:()=>port,getManifest:()=>({version:'2.2.3'}),sendMessage:check},
+      storage:{onChanged:{addListener:fn=>{events.release=fn;}}}}
   });
   runInContext(read('panel.js').replace(/^import .*$/gm,''),ctx);
   return {ctx,el,events};
 }
+
+test('Both views offer a new version, refresh translations and remove old links',async()=>{
+  for (const search of ['','?popup=1']) {
+    const calls=[];
+    const {el,events}=view({language:'ru'},search,async msg=>{
+      calls.push(msg.manual);
+      return {installed:'2.2.3',tag:'v2.10.0',zip:true};
+    });
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(el('version').textContent,/Обновить до 2\.10\.0/);
+    assert.equal(el('releasePage').href,'https://github.com/6hemp/tochny-hod/releases/tag/v2.10.0');
+    assert.equal(el('downloadUpdate').hidden,false);
+    assert.equal(el('downloadUpdate').href,'https://github.com/6hemp/tochny-hod/releases/download/v2.10.0/Tochny-Hod-Chrome-2.10.0.zip');
+    el('fr').onclick();
+    assert.match(el('version').textContent,/Mise à jour/);
+    el('en').onclick();
+    assert.match(el('version').textContent,/Update to/);
+    await el('checkUpdate').onclick();
+    assert.deepEqual(calls,[false,true]);
+    events.release({releaseCheck:{newValue:{installed:'2.2.3',tag:'v3.0.0',zip:false}}},'local');
+    assert.equal(el('downloadUpdate').hidden,true);
+    assert.equal(el('releasePage').hidden,false);
+    events.release({releaseCheck:{newValue:{installed:'2.2.3'}}},'local');
+    assert.equal(el('releasePage').hidden,true);
+    assert.equal(el('downloadUpdate').href,undefined);
+    assert.equal(el('updateStatus').textContent,translate('en','noUpdate'));
+  }
+});
 
 test('Switching languages updates both views, the current result and presets without changing the search',()=>{
   const prefs={duration:'custom',seconds:'0,35',holdCtrl:'true',backgroundView:JSON.stringify({

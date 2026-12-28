@@ -86,10 +86,12 @@ function showLimit() {
 }
 const languageMenu = $('languages');
 const languageButtons = document.querySelectorAll('[data-language]');
+let renderUpdates;
 function localize() {
   language = languageOf(prefs.language);
   document.documentElement.lang = language;
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  renderUpdates?.();
   for (const button of languageButtons) {
     const selected = button.dataset.language === language;
     button.setAttribute('aria-pressed',String(selected));
@@ -612,6 +614,59 @@ if (runner) {
   });
 }
 
+function setupUpdates() {
+  const installed = chrome.runtime.getManifest().version;
+  const releases = 'https://github.com/6hemp/tochny-hod/releases/';
+  const button = $('version');
+  let state, checking = false;
+  renderUpdates = () => {
+    // Construct links locally. Never use a URL supplied by the release body.
+    const tag = typeof state?.tag === 'string' && /^v?\d{1,5}(?:\.\d{1,5}){0,3}$/.test(state.tag) ? state.tag : '';
+    const version = tag.replace(/^v/,'');
+    const offer = t('newerVersion')+' '+version;
+    $('engineLabel').hidden = !!tag;
+    button.classList.toggle('available',!!tag);
+    button.textContent = tag ? '↑ '+t('updateButton')+' '+version : 'v'+installed+' ↻';
+    button.title = tag ? offer : t('updatesTitle');
+    button.setAttribute('aria-label',tag ? offer : t('updatesTitle')+', '+installed);
+    $('closeUpdates').setAttribute('aria-label',t('closeUpdates'));
+    $('installedVersion').textContent = t('installedVersion')+' '+installed;
+    $('checkUpdate').disabled = checking;
+    $('updateStatus').textContent = checking ? t('checkingUpdate') :
+      [tag ? offer : '',state?.failed ? t('updateFailed') : !tag ? t('noUpdate') : ''].filter(Boolean).join(' · ');
+    $('releasePage').hidden = $('updateHelp').hidden = !tag;
+    $('downloadUpdate').hidden = !tag || !state.zip;
+    if (tag) {
+      $('releasePage').href = releases+'tag/'+tag;
+      $('downloadUpdate').href = releases+'download/'+tag+'/Tochny-Hod-Chrome-'+version+'.zip';
+    } else {
+      $('releasePage').removeAttribute('href');
+      $('downloadUpdate').removeAttribute('href');
+    }
+  };
+  async function check(manual) {
+    if (checking) return;
+    checking = true;
+    renderUpdates();
+    try {
+      const result = await chrome.runtime.sendMessage({target:'check-release',manual});
+      if (result?.installed !== installed) throw Error();
+      state = result;
+    } catch { state = {...state,failed:true}; }
+    finally { checking = false; renderUpdates(); }
+  }
+  button.onclick = () => $('updates').showModal();
+  $('checkUpdate').onclick = () => check(true);
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    const next = changes.releaseCheck?.newValue;
+    if (area === 'local' && next?.installed === installed) {
+      state = next;
+      renderUpdates();
+    }
+  });
+  void check(false);
+}
+
 window.addEventListener('pagehide',reset);
 controls();
 showRunMode();
@@ -625,6 +680,7 @@ if (runner) {
   sync();
   setInterval(sync,250);
 } else {
+  setupUpdates();
   fitPanel(popup);
   connectView();
 }

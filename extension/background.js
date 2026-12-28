@@ -1,4 +1,4 @@
-importScripts('sites.js');
+importScripts('sites.js','updates.js');
 
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(console.error);
 

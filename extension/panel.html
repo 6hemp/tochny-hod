@@ -20,7 +20,10 @@
   </defs></svg>
   <header>
     <img src="icons/48.png" width="36" height="36" alt="">
-    <div class="brand"><h1 data-i18n="name">Точный ход</h1><small>Stockfish 19</small></div>
+    <div class="brand">
+      <h1 data-i18n="name">Точный ход</h1>
+      <small><span id="engineLabel">Stockfish 19 · </span><button type="button" id="version" aria-haspopup="dialog"></button></small>
+    </div>
     <details id="languages">
       <summary id="languageToggle">
         <svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><use id="currentFlag" href="#flag-ru"/></svg>
@@ -45,6 +48,22 @@
       </div>
     </details>
   </header>
+  <dialog id="updates" aria-labelledby="updatesTitle">
+    <form method="dialog">
+      <div class="update-title">
+        <h2 id="updatesTitle" data-i18n="updatesTitle">Обновления</h2>
+        <button id="closeUpdates" type="submit" autofocus>×</button>
+      </div>
+      <p id="installedVersion"></p>
+      <p id="updateStatus" role="status"></p>
+      <p id="updateHelp" data-i18n="updateHelp" hidden></p>
+      <div class="update-actions">
+        <a id="downloadUpdate" target="_blank" rel="noopener noreferrer" data-i18n="downloadUpdate" hidden></a>
+        <a id="releasePage" target="_blank" rel="noopener noreferrer" data-i18n="releasePage" hidden></a>
+        <button type="button" class="text" id="checkUpdate" data-i18n="checkUpdate"></button>
+      </div>
+    </form>
+  </dialog>
   <div class="run-controls">
     <label class="row"><span data-i18n="background">Фоновый режим</span><input type="checkbox" id="background" role="switch"></label>
     <button id="openPanel" class="text" data-i18n="openPanel" hidden>Открыть боковую панель</button>
