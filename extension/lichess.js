@@ -90,7 +90,7 @@ globalThis.tochnyAdapter = (() => {
       const box = piece.getBoundingClientRect();
       if (!role || !box.width || piece.matches('.dragging,.anim')) return null;
       const i = cellIndex(box,rect,flipped);
-      if (squares[i] !== '1') return null;
+      if (i < 0 || squares[i] !== '1') return null;
       squares[i] = piece.classList.contains('white') ? roles[role].toUpperCase() : roles[role];
     }
     if (!squares.includes('k') || !squares.includes('K')) return null;
@@ -112,10 +112,10 @@ globalThis.tochnyAdapter = (() => {
   }
 
   function lastMoveTurn(pieces, flipped) {
-    const cells = pieces.replaceAll('/','').replace(/[1-8]/g,n=>'1'.repeat(Number(n)));
+    const layout = cells(pieces);
     const rect = board.getBoundingClientRect();
     for (const square of board.querySelectorAll('square.last-move')) {
-      const piece = cells[cellIndex(square.getBoundingClientRect(),rect,flipped)];
+      const piece = layout[cellIndex(square.getBoundingClientRect(),rect,flipped)];
       if (piece && piece !== '1') return piece === piece.toUpperCase() ? 'b' : 'w';
     }
   }
@@ -182,7 +182,9 @@ globalThis.tochnyAdapter = (() => {
     if (!board) return { kind: 'missing' };
     const root = board.closest('main, .round__app') || document.querySelector('main') || document;
     const flipped = !!board.closest('.orientation-black');
-    if (page.mode !== 'game' || board.closest('.analyse, .analyse__board, .puzzle__board') || metadata?.fen) {
+    // An analysis node can coexist with a round. A FEN alone must never
+    // enable playing both colours on the live board.
+    if (page.mode !== 'game' || board.closest('.analyse, .analyse__board, .puzzle__board')) {
       return analysisState(page,root,flipped,metadata);
     }
     const local = localGame();
@@ -193,17 +195,82 @@ globalThis.tochnyAdapter = (() => {
     const color = local?.color === 'black' ? 'b' : local?.color === 'white' ? 'w' :
       (pov ? pov.pathname.endsWith('/black/analysis') : flipped) ? 'b' : 'w';
     const turnText = document.title;
-    const yourTurn = history.ply != null ? undefined : /ваш ход|your turn/i.test(turnText) ? true :
-      /ход соперника|waiting for opponent|opponent.s turn/i.test(turnText) ? false : undefined;
-    return {kind:'game', id, color, flipped, pieces:placement(board,flipped), ...history,
+    const yourTurn = /ход соперника|waiting for opponent|opponent.s turn|tour de l.adversaire/i.test(turnText) ? false :
+      /ваш ход|your turn|à vous de jouer|votre tour/i.test(turnText) ? true : undefined;
+    const pieces = placement(board,flipped);
+    const turn = pieces ? lastMoveTurn(pieces,flipped) : undefined;
+    return {kind:'game', id, color, flipped, pieces, turn, ...history,
       reviewing:history.reviewing || !!local?.spectator, initialFen:local?.initialFen, initialMoves:local?.initialMoves,
       startFen:local?.startFen,
       fen:local?.positions?.[history.ply], yourTurn};
   }
 
+  function squares(selector) {
+    return Array.from(board.querySelectorAll(selector)).filter(el => {
+      const box = el.getBoundingClientRect();
+      return box.width && box.height;
+    });
+  }
+  let submitted;
+  const cells = pieces => pieces.replaceAll('/','').replace(/[1-8]/g,n=>'1'.repeat(Number(n)));
+  const index = square => (8-Number(square[1]))*8 + square.charCodeAt(0)-97;
+  function waitingForReply(state) {
+    if (!submitted || submitted.id !== state.id || submitted.pieces === state.pieces) return false;
+    // A capture can remove an opposing piece, but only a real reply can put
+    // one on a new square. This also covers a reply between two snapshots.
+    const before = submitted.layout;
+    const now = cells(state.pieces);
+    const enemy = submitted.color === 'w' ? /[a-z]/ : /[A-Z]/;
+    for (let i=0;i<64;i++) if (enemy.test(now[i]) && now[i] !== before[i]) return false;
+    // dxc6 bxc6 can leave a black pawn on c6 in both snapshots. The original
+    // pawn was captured, and a different enemy piece left its source square.
+    const {from,to} = submitted;
+    if (now[from] === '1' && enemy.test(now[to]) && now[to] === before[to]) {
+      for (let i=0;i<64;i++) if (enemy.test(before[i]) && now[i] === '1') return false;
+    }
+    return true;
+  }
+  function canPlay(state) {
+    if (squares('square.current-premove, square.premove-dest').length) return false;
+    if (state.kind !== 'game') return true;
+    if (!state.pieces || state.reviewing || state.yourTurn === false || waitingForReply(state)) return false;
+    const side = state.color;
+    const byPly = state.ply == null ? undefined : state.ply % 2 ? 'b' : 'w';
+    const fenTurn = state.fen?.startsWith(state.pieces+' ') ? state.fen.split(' ')[1] : undefined;
+    const signals = [byPly,state.turn,fenTurn].filter(Boolean);
+    if (signals.some(turn=>turn !== side)) return false;
+    // In a transition the title, clock and notation can change separately.
+    const root = board.closest('main, .round__app') || document;
+    if (root.querySelector('.rclock-top.running, .rclock-top .time.running')) return false;
+    return !!(signals.length || state.yourTurn || root.querySelector('.rclock-bottom.running'));
+  }
+  function legalDestination(state,uci) {
+    if (!canPlay(state)) return false;
+    if (state.kind !== 'game') return uci.slice(2,4);
+    // Only the normal movable destinations come from the current legal
+    // move list. A premove marker or an unrendered list cannot authorize input.
+    const rect = board.getBoundingClientRect();
+    const contains = (selector,square) => squares(selector).some(el=>
+      cellIndex(el.getBoundingClientRect(),rect,state.flipped) === index(square));
+    if (!contains('square.selected',uci)) return false;
+    const to = uci.slice(2,4);
+    if (contains('square.move-dest',to)) return to;
+    // Some Chessground configurations mark the rook for standard castling.
+    if (/^e([18])[cg]\1$/.test(uci) && /[Kk]/.test(cells(state.pieces)[index(uci)])) {
+      const rook = (to[0] === 'g' ? 'h' : 'a') + to[1];
+      if (contains('square.move-dest',rook)) return rook;
+    }
+    return false;
+  }
 
   return {
-    snapshot, get board() { return board; },
+    snapshot, canPlay, legalDestination, get board() { return board; },
+    submitted(state,uci) {
+      if (state.kind === 'game') {
+        submitted = {id:state.id,color:state.color,pieces:state.pieces,layout:cells(state.pieces),
+          from:index(uci),to:index(uci.slice(2))};
+      }
+    },
     busy: () => Array.from(board.querySelectorAll('square.selected, piece.dragging'))
       .some(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'),
     menu: () => document.querySelector('#promotion-choice'),

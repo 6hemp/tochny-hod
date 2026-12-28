@@ -4,24 +4,24 @@
 
 ## Русский
 
-[**Версия 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2) · Google Chrome 116 или новее для компьютера
+[**Версия 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3) · Google Chrome 116 или новее для компьютера
 
 «Точный ход» помогает разбирать шахматные позиции на Lichess и Chess.com. Движок Stockfish 19 Lite работает на вашем компьютере. Зелёная стрелка показывает рекомендуемый ход, а в панели видны оценка позиции, глубина поиска и возможное продолжение.
 
-[**Что изменилось в 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+[**Что изменилось в 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
-Расширение учитывает нажатия Ctrl во время анимации и восстанавливает связь с отладчиком после сбоя. Оно сверяет историю с доской, в том числе когда за время между проверками успели пройти ход и ответ соперника.
+Stockfish остаётся загруженным между ходами, а расширение реагирует на изменения доски сразу. В партиях на Lichess оно проверяет очередь хода и допустимую клетку перед вторым кликом. Если сайт пропустил ход, серия возобновляется, пока вы удерживаете Ctrl.
 
 ### Установка в Google Chrome
 
 Движок уже входит в комплект. Для установки достаточно Chrome и распакованного архива. Git, Node.js и токен Lichess не нужны.
 
-1. Откройте страницу релиза, найдите раздел **Assets** и скачайте установочный архив `Tochny-Hod-Chrome-2.2.2.zip`. [Релиз 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+1. Откройте страницу релиза, найдите раздел **Assets** и скачайте установочный архив [`Tochny-Hod-Chrome-2.2.3.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.3/Tochny-Hod-Chrome-2.2.3.zip). [Релиз 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 2. Распакуйте ZIP в постоянную папку, например в «Документы». В Windows нажмите на архив правой кнопкой мыши и выберите **Извлечь всё**. В macOS дважды щёлкните по архиву. В Linux воспользуйтесь архиватором.
 3. Откройте распакованный проект. Найдите папку **`extension`** и убедитесь, что прямо внутри неё лежит файл `manifest.json`.
 4. Вставьте `chrome://extensions/` в адресную строку Chrome и нажмите **Enter**.
 5. В правом верхнем углу включите **Режим разработчика**. Слева вверху нажмите **Загрузить распакованное расширение**.
-6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией [**2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2).
+6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией [**2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3).
 7. Нажмите значок пазла рядом с адресной строкой и закрепите расширение кнопкой с булавкой. На панели инструментов появится ладья. Оставьте папку на диске, чтобы Chrome мог загружать из неё файлы.
 
 ### Как пользоваться
@@ -51,6 +51,8 @@
 
 Для точной настройки выберите **Своё время** (0,01–120 секунд) или **Своя глубина** (1–30 полуходов). Нажмите **Enter**, чтобы сохранить, или **Esc**, чтобы отменить изменение. Скорость достижения одной и той же глубины зависит от позиции и компьютера. Переключатель **Стрелка на доске** скрывает подсказку на доске без остановки расчёта.
 
+Лимит времени задаёт длительность поиска Stockfish. На первый запуск движка, отрисовку доски и ввод хода может потребоваться дополнительное время.
+
 ### Ввод ходов и правила сайтов
 
 > [Правила Lichess](https://lichess.org/page/fair-play) запрещают программный ввод ходов через интерфейс, в том числе против встроенного компьютера. Для разбора оставьте Ctrl выключенным и перемещайте фигуры вручную. Не используйте подсказки в играх с людьми. Учитывайте также [правила Chess.com](https://support.chess.com/en/articles/8568369-what-do-i-need-to-know-about-fair-play-on-chess-com).
@@ -59,19 +61,24 @@
 
 На Chess.com в партии Ctrl действует за вашу сторону, в анализе — за оба цвета. Если ход не принят, проверьте, не выделена ли фигура и не ждёт ли сайт подтверждения хода.
 
+**Для ходов по Ctrl в партии на Lichess** откройте [настройки отображения](https://lichess.org/account/preferences/game-display) и включите **Показывать допустимые ходы**. При выборе фигуры Lichess должен отмечать клетки, на которые она может пойти. Убедитесь также, что в настройках игры разрешены ходы нажатием на две клетки. Для просмотра стрелки расширения эти настройки не нужны.
+
+Если Lichess не принял ход, продолжайте удерживать Ctrl. Расширение заново проверит позицию и очередь хода. Если выделение снято, первая повторная попытка начнётся через 0,5 секунды. При дальнейших сбоях пауза увеличивается до 4 секунд. Отпустите Ctrl, чтобы прекратить повторы.
+
 В анализе Lichess серия продолжается за белых и чёрных по очереди. Если Lichess сам открывает следующую задачу на той же странице, удержание сохраняется. После полной перезагрузки требуется новое нажатие.
 
 При обрыве связи отладчик подключается заново по запросу. Пока Ctrl удерживается, попытки повторяются с паузами. При коротком нажатии предусмотрены две повторные попытки. После ручной отмены в Chrome нужно снова включить **Ходы по Ctrl**.
 
 ### Обновление и решение проблем
 
-**Обновление.** Скачайте и распакуйте установочный ZIP из раздела **Assets** на странице релиза. Замените содержимое установленной папки `extension`, сохранив её путь. Откройте `chrome://extensions/`, нажмите круглую стрелку на карточке расширения, проверьте номер версии и обновите вкладки с досками. [Релиз 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+**Обновление.** Скачайте и распакуйте установочный ZIP из раздела **Assets** на странице релиза. Замените содержимое установленной папки `extension`, сохранив её путь. Откройте `chrome://extensions/`, нажмите круглую стрелку на карточке расширения, проверьте номер версии и обновите вкладки с досками. [Релиз 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
 | Проблема | Что проверить |
 | --- | --- |
 | Chrome не видит манифест | Распакуйте ZIP до конца. Выберите папку, в которой сразу виден `manifest.json`. |
 | Нет кнопки загрузки | Откройте страницу расширений в настольном Chrome и включите режим разработчика. |
 | Нет подсказки | Откройте раздел FEN / PGN под доской анализа Lichess. В партии включите 2D-доску и список ходов. Проверьте, что расчёт не на паузе. |
+| На Lichess появилась надпись «Ход не подтверждён» | Проверьте, что при выборе фигуры Lichess подсвечивает допустимые клетки. Если сайт запрашивает подтверждение хода, завершите его вручную. |
 | Появилось предупреждение о рокировке | Доступных данных недостаточно для проверки рокировки и взятия на проходе. Покажите полную запись партии или откройте точную позицию FEN. |
 
 ### Данные и разрешения
@@ -88,24 +95,24 @@
 
 ## English
 
-[**Precise Move 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2) · Google Chrome 116 or later for desktop
+[**Precise Move 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3) · Google Chrome 116 or later for desktop
 
 Precise Move helps you study chess positions on Lichess and Chess.com. Stockfish 19 Lite runs on your computer. A green arrow shows the recommended move. The panel displays an evaluation, search depth, and a possible continuation.
 
-[**What changed in 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+[**What changed in 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
-The extension now remembers Ctrl presses during animations and reconnects after unexpected debugger disconnects. It checks the move history against the board, even when a move and reply occur between checks.
+Stockfish stays loaded between moves, and the extension responds as soon as the board changes. In Lichess games, it checks whose turn it is and verifies the destination before the second click. If the site misses a move, the sequence resumes while you keep Ctrl held down.
 
 ### Install in Google Chrome
 
 The ZIP includes the engine. You can install the extension without Git, Node.js, or a Lichess token.
 
-1. Open the release page, expand **Assets**, and download `Tochny-Hod-Chrome-2.2.2.zip`. [Release 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+1. Open the release page, expand **Assets**, and download [`Tochny-Hod-Chrome-2.2.3.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.3/Tochny-Hod-Chrome-2.2.3.zip). [Release 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 2. Extract the ZIP to a permanent location such as Documents. On Windows, right-click the ZIP and choose **Extract All**. On macOS, double-click the ZIP. On Linux, use your archive manager.
 3. Find the **`extension`** folder in the extracted project. Check that you can see `manifest.json` directly inside it.
 4. Paste `chrome://extensions/` into Chrome’s address bar and press **Enter**.
 5. Turn on **Developer mode** at the top right. Click **Load unpacked** at the top left.
-6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version [**2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2) and is enabled. The name on the card follows Chrome’s language.
+6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version [**2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3) and is enabled. The name on the card follows Chrome’s language.
 7. Click the puzzle-piece icon beside the address bar and pin the extension. Look for the rook icon in the toolbar. Keep the extracted folder in place so Chrome can load it.
 
 ### Try your first position
@@ -133,6 +140,8 @@ Under **Search limit**, choose **Time** or **Depth**. Try one second for a first
 
 Choose **Custom time** (0.01–120 seconds) or **Custom depth** (1–30 half-moves). Press **Enter** to save or **Esc** to cancel. The time needed to reach a depth depends on the position and your computer. Turn off **Show board arrow** to keep the analysis in the panel only.
 
+The time limit applies to the Stockfish search. Engine startup, board rendering, and move input can take additional time.
+
 ### Move input and site rules
 
 > [Lichess fair play rules](https://lichess.org/page/fair-play) prohibit programmatic moves through the site interface, including against the built-in computer. Leave Ctrl input off and move the pieces yourself. Keep engine assistance off in games against other people. See also the [Chess.com fair play guidelines](https://support.chess.com/en/articles/8568369-what-do-i-need-to-know-about-fair-play-on-chess-com).
@@ -141,19 +150,24 @@ Choose **Custom time** (0.01–120 seconds) or **Custom depth** (1–30 half-mov
 
 On Chess.com, Ctrl acts for your side in a game and either color in analysis. If the board rejects a move, check for a selected piece or a pending move confirmation.
 
+**For Ctrl moves in a Lichess game**, open [Display preferences](https://lichess.org/account/preferences/game-display) and enable **Piece destinations**. When you select a piece, Lichess should mark its legal moves. Also make sure your game settings allow moves by clicking two squares. You can view the extension’s arrow without these settings.
+
+If Lichess misses a move, keep holding Ctrl. The extension checks the position and turn again. If the piece is no longer selected, the first retry starts after 0.5 seconds. The delay increases to a maximum of 4 seconds after repeated failures. Release Ctrl to stop retries.
+
 In Lichess analysis, a sequence alternates between White and Black. Holding Ctrl also carries over when Lichess loads the next puzzle on the same page. A full reload requires a new key press.
 
 After an unexpected disconnect, the debugger reconnects on demand. A held key allows repeated attempts with pauses. A single tap allows two retries. If you manually cancel the debugger in Chrome, turn **Play with Ctrl** back on to use it again.
 
 ### Updates and troubleshooting
 
-**Updating.** Download the ZIP from **Assets** on the release page, extract it, and replace the contents of the installed `extension` folder at the same path. Open `chrome://extensions/`, click **Reload** on the extension card, check the version, and refresh the board tabs. [Release 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+**Updating.** Download the ZIP from **Assets** on the release page, extract it, and replace the contents of the installed `extension` folder at the same path. Open `chrome://extensions/`, click **Reload** on the extension card, check the version, and refresh the board tabs. [Release 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
 | Problem | What to check |
 | --- | --- |
 | Chrome cannot find the manifest | Fully extract the ZIP and select the folder that directly contains `manifest.json`. |
 | **Load unpacked** is missing | Use desktop Chrome and enable Developer mode on the extensions page. |
 | No suggestion appears | Open FEN / PGN below the Lichess analysis board. In a game, use a 2D board with the move list visible. Check that analysis is running. |
+| The extension shows “Move not confirmed” on Lichess | Check that Lichess highlights legal destinations when you select a piece. If the site asks you to confirm a move, confirm it manually. |
 | A warning mentions castling | The extension could not verify castling or en passant rights. Show the full move history or open the exact position using FEN. |
 
 ### Data and permissions
@@ -168,24 +182,24 @@ Developers can run `npm test` from the repository root. [Engine credits and sour
 
 ## Français
 
-[**Coup précis 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2) · Google Chrome 116 ou version ultérieure sur ordinateur
+[**Coup précis 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3) · Google Chrome 116 ou version ultérieure sur ordinateur
 
 Coup précis vous aide à étudier des positions sur Lichess et Chess.com. Stockfish 19 Lite fonctionne sur votre ordinateur. Une flèche verte indique le coup recommandé. Le panneau affiche l’évaluation, la profondeur de calcul et une suite possible.
 
-[**Nouveautés de la version 2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+[**Nouveautés de la version 2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
-L’extension mémorise les appuis sur Ctrl pendant les animations et se reconnecte si le débogueur se déconnecte de façon inattendue. Elle vérifie l’historique sur l’échiquier même si un coup et sa réponse se succèdent entre deux vérifications.
+Stockfish reste chargé entre les coups et l’extension réagit dès que la position change. En partie sur Lichess, elle vérifie à qui est le tour et contrôle la case d’arrivée avant le second clic. Si le site ignore un coup, la série reprend tant que vous maintenez Ctrl enfoncée.
 
 ### Installation dans Google Chrome
 
 Le moteur est inclus dans l’archive. Vous pouvez installer l’extension sans Git, Node.js ni jeton Lichess.
 
-1. Ouvrez la page de publication, dépliez la section **Assets** et téléchargez `Tochny-Hod-Chrome-2.2.2.zip`. [Version 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+1. Ouvrez la page de publication, dépliez la section **Assets** et téléchargez [`Tochny-Hod-Chrome-2.2.3.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.3/Tochny-Hod-Chrome-2.2.3.zip). [Version 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 2. Extrayez le ZIP dans un emplacement permanent, par exemple dans Documents. Sous Windows, faites un clic droit sur le ZIP et choisissez **Extraire tout**. Sous macOS, double-cliquez sur le fichier. Sous Linux, utilisez votre gestionnaire d’archives.
 3. Repérez le dossier **`extension`** dans le projet extrait. Il doit contenir directement le fichier `manifest.json`.
 4. Collez `chrome://extensions/` dans la barre d’adresse de Chrome et appuyez sur **Entrée**.
 5. Activez le **Mode développeur** en haut à droite. Cliquez sur **Charger l’extension non empaquetée** en haut à gauche.
-6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version [**2.2.2**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2) et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
+6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version [**2.2.3**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3) et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
 7. Cliquez sur la pièce de puzzle à côté de la barre d’adresse et épinglez l’extension. Une tour apparaît dans la barre d’outils. Conservez le dossier extrait à cet emplacement pour que Chrome puisse charger les fichiers.
 
 ### Première analyse
@@ -213,6 +227,8 @@ Dans **Limite de calcul**, choisissez **Temps** ou **Profondeur**. Essayez une s
 
 Sélectionnez **Autre durée** (0,01 à 120 secondes) ou **Autre profondeur** (1 à 30 demi-coups). Validez avec **Entrée** ou annulez avec **Échap**. Le temps nécessaire pour atteindre une profondeur dépend de la position et de votre ordinateur. Désactivez **Flèche sur l’échiquier** pour limiter l’affichage au panneau.
 
+La limite de temps s’applique au calcul de Stockfish. Le démarrage du moteur, l’affichage de la position et la saisie du coup peuvent prendre un peu plus de temps.
+
 ### Saisie des coups et règles des sites
 
 > Les [règles de Lichess](https://lichess.org/page/fair-play) interdisent de jouer des coups par programmation via l’interface, même contre l’ordinateur intégré. Laissez la saisie par Ctrl désactivée et déplacez les pièces vous-même. N’utilisez pas le moteur contre des joueurs humains. Consultez aussi les [règles de Chess.com](https://support.chess.com/en/articles/8568369-what-do-i-need-to-know-about-fair-play-on-chess-com).
@@ -221,19 +237,24 @@ Sélectionnez **Autre durée** (0,01 à 120 secondes) ou **Autre profondeur** (1
 
 Sur Chess.com, Ctrl agit pour votre camp en partie et pour les deux camps en analyse. Si un coup est refusé, vérifiez si une pièce est sélectionnée ou si le site attend une confirmation.
 
+**Pour jouer avec Ctrl pendant une partie sur Lichess**, ouvrez les [préférences d’affichage](https://lichess.org/account/preferences/game-display) et activez l’affichage des coups possibles. Lorsque vous sélectionnez une pièce, Lichess doit indiquer les cases où elle peut aller. Vérifiez aussi que les réglages du jeu permettent de jouer en cliquant sur deux cases. Ces réglages ne sont pas nécessaires pour voir la flèche de l’extension.
+
+Si Lichess ignore un coup, maintenez Ctrl enfoncée. L’extension vérifie à nouveau la position et le trait. Si la pièce n’est plus sélectionnée, la première tentative de reprise a lieu après 0,5 seconde. En cas d’échecs répétés, le délai augmente jusqu’à 4 secondes. Relâchez Ctrl pour arrêter les tentatives.
+
 En analyse sur Lichess, la série alterne entre les Blancs et les Noirs. Maintenir Ctrl permet aussi de passer à l’exercice suivant si Lichess le charge sur la même page. Après un rechargement complet, appuyez de nouveau sur Ctrl.
 
 Après une déconnexion imprévue, le débogueur se reconnecte à la demande. Tant que Ctrl reste enfoncé, les tentatives se répètent à intervalles espacés. Un appui bref permet deux nouvelles tentatives. Si vous annulez la connexion manuellement dans Chrome, réactivez **Jouer avec Ctrl** pour la rétablir.
 
 ### Mise à jour et dépannage
 
-**Mise à jour.** Téléchargez le ZIP depuis **Assets** sur la page de publication, extrayez-le et remplacez le contenu du dossier `extension` installé en conservant son emplacement. Ouvrez `chrome://extensions/`, cliquez sur la flèche circulaire de la fiche, vérifiez la version et actualisez les onglets contenant un échiquier. [Version 2.2.2](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.2)
+**Mise à jour.** Téléchargez le ZIP depuis **Assets** sur la page de publication, extrayez-le et remplacez le contenu du dossier `extension` installé en conservant son emplacement. Ouvrez `chrome://extensions/`, cliquez sur la flèche circulaire de la fiche, vérifiez la version et actualisez les onglets contenant un échiquier. [Version 2.2.3](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.3)
 
 | Problème | Vérification |
 | --- | --- |
 | Chrome ne trouve pas le manifeste | Extrayez complètement le ZIP et sélectionnez le dossier contenant directement `manifest.json`. |
 | Le bouton de chargement est absent | Utilisez Chrome sur ordinateur et activez le mode développeur sur la page des extensions. |
 | Aucun coup proposé | Ouvrez la section FEN / PGN sous l’échiquier d’analyse de Lichess. En partie, affichez l’échiquier en 2D et la liste des coups. Vérifiez que le calcul est actif. |
+| L’extension affiche « Coup non confirmé » sur Lichess | Vérifiez que Lichess indique les cases accessibles quand vous sélectionnez une pièce. Si le site demande de confirmer le coup, faites-le manuellement. |
 | Un avertissement mentionne le roque | L’extension n’a pas pu vérifier les droits au roque et la prise en passant. Affichez l’historique complet ou ouvrez la position exacte au format FEN. |
 
 ### Données et autorisations

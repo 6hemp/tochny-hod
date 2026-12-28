@@ -1,6 +1,6 @@
 import './sites.js';
 import { position, matchBoard } from './chess-core.js';
-import { search, parseLimit } from './engine.js';
+import { search, parseLimit, warmEngine } from './engine.js';
 import { languageOf, translate, decimal } from './i18n.js';
 import { fitPanel } from './layout.js';
 
@@ -189,9 +189,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 async function clickSquare(target, point, modifiers = 0) {
   const {x,y} = point;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  for (const type of ['mousePressed','mouseReleased']) {
-    await bridge('mouse',{...target,type,point:{x,y,modifiers}});
-  }
+  await bridge('click',{...target,point:{x,y,modifiers}});
 }
 async function playRequested(tab, key, round, request) {
   const uci = candidate?.uci;
@@ -214,21 +212,20 @@ async function playRequested(tab, key, round, request) {
       await bridge('attach',target);
       attached = target;
       if (!valid()) return disconnect();
-      await delay(180);
+      // Allow the debugger banner a layout frame before measuring the board.
+      await delay(16);
     }
-    if (!await stillActive()) return;
-    if (attached?.tabId !== tab.id) return;
+    // The background validates the active tab and URL on every board and mouse operation.
+    if (!valid() || attached?.tabId !== tab.id) return;
     const target = {...attached,url:tab.url};
     const session = attached;
     const ask = type => boardMessage(tab.id,{type,key,uci},tab.url);
     try {
       const from = await ask('prepare');
       if (!from || !valid() || candidate?.uci !== uci || attached !== session) return;
-      if (!from.resume) {
-        await clickSquare(target,from);
-        await delay(45);
-      }
-      if (!await stillActive()) return;
+      if (!from.resume) await clickSquare(target,from);
+      if (!valid() || attached !== session) return;
+      // Destination requires a confirmed source pointerdown and a fresh snapshot.
       const to = await ask('destination');
       if (!to || !valid() || attached !== session) return;
       const promotes = uci.length === 5;
@@ -246,11 +243,14 @@ async function playRequested(tab, key, round, request) {
             await clickSquare(target,choice);
             break;
           }
-          await delay(40);
+          await delay(attempt < 3 ? 8 : 40);
         }
       }
     } finally {
-      await ask('finish').catch(() => {});
+      const delivery = await ask('finish').catch(() => {});
+      // Chrome can acknowledge the command without the board receiving
+      // pointerdown. Reconnect using the same bounded retry path as a detach.
+      if (delivery?.missed && valid() && attached === session) throw Error('inputFailed');
     }
   } catch {
     if (await stillActive().catch(() => false)) {
@@ -265,8 +265,15 @@ async function playRequested(tab, key, round, request) {
   }
 }
 
+let preview;
+function discardPreview() {
+  preview?.controller.abort();
+  preview = undefined;
+}
+
 function cancel(stopBoard = true) {
   analysis?.abort();
+  if (stopBoard) discardPreview();
   if (stopBoard && currentTab && currentKey) {
     boardMessage(currentTab,{type:'stop',key:currentKey}).catch(() => {});
   }
@@ -291,6 +298,28 @@ function message(title, details = '', context = 'waiting', turn = '') {
 }
 
 function analyse(state, refreshing = false) {
+  if (state.pendingFen && state.pieces === null) {
+    discardPreview();
+    try {
+      const game = position(state.pendingFen);
+      if (game.fen() !== previous?.fen() && !game.isCheckmate() && !game.isStalemate()) {
+        const controller = new AbortController();
+        const result = search(game,limit,controller.signal);
+        preview = {fen:game.fen(),controller,result};
+        result.catch(() => {
+          if (preview?.controller === controller) preview = undefined;
+        });
+      }
+    } catch { /* Wait for the settled board when the model is incomplete. */ }
+    return message('updating');
+  }
+  // Only an exact match, including side to move and special rights, can
+  // consume the speculative result. Drop it on all other paths.
+  try { analyseBoard(state,refreshing); }
+  finally { discardPreview(); }
+}
+
+function analyseBoard(state, refreshing) {
   if (state.kind === 'variant') return message('variant','standardOnly');
   if (state.kind === 'over') return message('gameOver', 'analyseGame');
   if (state.kind === 'hidden') return message('inactive');
@@ -302,6 +331,11 @@ function analyse(state, refreshing = false) {
     if (previousId !== state.id) previous = undefined;
     previousId = state.id;
     game = matchBoard(state, previous,previous && previous === lastClick?.game ? lastClick.uci : undefined);
+    // On Lichess a redraw can briefly drop the move list for the very same
+    // board. Keep the known rights instead of losing castling or en passant.
+    if (live && !state.analyseBothSides && game?.approximate && previous && !previous.approximate &&
+        previous.turn() === game.turn() && previous.fen().split(' ')[0] === state.pieces &&
+        (state.ply == null || previous.moveNumber() === game.moveNumber())) game = previous;
     if (!game) return message(state.pieces ? 'unknownTurn' : 'updating',state.pieces ? 'showMoves' : '',context);
     previous = game;
     lastClick = undefined;
@@ -318,10 +352,20 @@ function analyse(state, refreshing = false) {
   if (live && !state.analyseBothSides && !state.reviewing && !playable) return message('opponent', 'afterReply',context,turn);
   if (refreshing && arrow && !$('move').hidden) set('detail','recalculating');
   else message('searching','',context,turn);
-  const { signal } = analysis = new AbortController();
-  search(game, limit, signal, ({depth, score}) => {
-    set('detail',{depth,target:limit.depth,score});
-  }).then(result => {
+  let calculation;
+  if (preview && preview.fen === game.fen() && !game.approximate) {
+    analysis = preview.controller;
+    calculation = preview.result;
+    preview = undefined;
+  } else {
+    discardPreview();
+    analysis = new AbortController();
+    calculation = search(game, limit, analysis.signal, ({depth, score}) => {
+      set('detail',{depth,target:limit.depth,score});
+    });
+  }
+  const {signal} = analysis;
+  calculation.then(result => {
     if (signal.aborted) return;
     arrow = result.uci;
     if (playable) {
@@ -342,15 +386,22 @@ function analyse(state, refreshing = false) {
   });
 }
 
-let busy = false, generation = 0;
+let busy = false, resync = false, generation = 0;
 async function sync() {
-  if (busy || paused || !runner) return;
+  if (paused || !runner) return;
+  if (busy) {
+    // A reply or board mutation can arrive before the last click finishes.
+    resync = true;
+    return;
+  }
   busy = true;
   const round = generation;
+  let liveLichess = false;
   try {
     const tab = await activeTab();
     if (round !== generation) return;
     const page = chessPage(tab?.url);
+    liveLichess = page?.site === 'lichess' && page.mode === 'game';
     // A changed FEN, move number or puzzle id invalidates the search, not Ctrl.
     const boardUrl = page?.series ?? tab?.url;
     if (currentTab !== tab?.id || currentUrl !== boardUrl) {
@@ -402,13 +453,20 @@ async function sync() {
   } catch {
     if (round !== generation) return;
     if (currentKey !== 'other') {
-      cancel();
+      // A transient read failure must not send a stop that loses the
+      // physical Ctrl hold. Invalidate the analysis and reread the board.
+      cancel(!liveLichess);
+      if (liveLichess) discardPreview();
       currentKey = 'other';
       message('connectionFailed','retryAccess');
     }
   } finally {
     busy = false;
     if (runner) publish();
+    if (resync) {
+      resync = false;
+      void sync();
+    }
   }
 }
 
@@ -416,6 +474,7 @@ function refreshLimit() {
   if (!runner || paused || !lastState || !currentKey?.startsWith('{')) return;
   generation++;
   analysis?.abort();
+  discardPreview();
   analyse(lastState,true);
   publish();
 }
@@ -541,6 +600,10 @@ window.addEventListener('storage',e => {
 if (runner) {
   chrome.runtime.onMessage.addListener((msg,sender) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg?.target === 'runner-wake') {
+      if (sender.tab?.id === currentTab && sender.frameId === 0) void sync();
+      return;
+    }
     if (msg?.target === 'runner-invalidated') {
       if (msg.tabId === currentTab) restart();
       else if (msg.tabId === attached?.tabId) attached = undefined;
@@ -558,7 +621,7 @@ if (runner) {
   if (paused) {
     message('paused','resumeHelp','pause');
     publish();
-  }
+  } else warmEngine();
   sync();
   setInterval(sync,250);
 } else {

@@ -115,12 +115,18 @@ export function matchBoard(state, previous, played) {
   } catch { return null; }
 }
 
+// Stockfish already provides coordinates. Let chess.js validate the move
+// directly without first parsing it as algebraic notation.
+function playUci(game, move) {
+  return game.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
+}
+
 export function moveInfo(game, uci, pv = []) {
   const copy = new Chess(game.fen());
-  const best = copy.move(uci);
+  const best = playUci(copy,uci);
   const line = [best.san];
   if (pv[0] === uci) for (const move of pv.slice(1,6)) {
-    try { line.push(copy.move(move).san); } catch { break; }
+    try { line.push(playUci(copy,move).san); } catch { break; }
   }
   return {uci, san:best.san, from:best.from, to:best.to, line:line.join('  ')};
 }

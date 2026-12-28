@@ -94,7 +94,10 @@ globalThis.tochnyAdapter = (() => {
 
   return {
     snapshot, get board() { return board; }, fixedOverlay:true,
-    busy: () => [...board.querySelectorAll('.piece.dragging,.piece.selected,.hint,.capture-hint')].some(visible),
+    busy() {
+      const selector = '.piece.dragging,.piece.selected,.hint,.capture-hint';
+      return [...board.querySelectorAll(selector),...(board.shadowRoot?.querySelectorAll(selector) || [])].some(visible);
+    },
     menu,
     choice: (container,job) => container.querySelector('.promotion-piece.'+(job.uci[3]==='8'?'w':'b')+job.uci[4])
   };

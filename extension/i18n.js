@@ -34,6 +34,7 @@ export const messages = {
   hintsOnly: ["Для этой позиции доступны только подсказки.","Only hints are available in this position.","Seuls les conseils sont disponibles dans cette position."],
   waitCtrl: ["Сейчас ход соперника. Ctrl сработает в ваш ход.","Your opponent is moving. Use Ctrl on your turn.","C’est à l’adversaire de jouer. Utilisez Ctrl à votre tour."],
   ctrlHelp: ["Ctrl для одного хода. Удерживайте для серии.","Press Ctrl for one move. Hold for a series.","Ctrl pour un coup. Maintenez Ctrl pour enchaîner."],
+  needLegalMoves: ["Ход не подтверждён. Включите показ возможных ходов на Lichess.","Move not confirmed. Enable legal move hints on Lichess.","Coup non confirmé. Activez les coups possibles sur Lichess."],
   debuggerOff: ["Отладчик отключён. Включите ходы по Ctrl снова.","Debugger disconnected. Turn Ctrl moves back on.","Débogueur déconnecté. Réactivez les coups par Ctrl."],
   reconnect: ["При ходе по Ctrl отладчик подключится снова.","Ctrl will reconnect the debugger on the next move.","Ctrl reconnectera le débogueur au prochain coup."],
   inputFailed: ["Сбой ввода. Удерживайте Ctrl для повтора.","Input failed. Hold Ctrl to retry.","Échec de la saisie. Maintenez Ctrl pour réessayer."],

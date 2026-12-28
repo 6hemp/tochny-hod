@@ -126,6 +126,12 @@ async function activeTab() {
 }
 
 async function boardOperation({op,tabId,url,data,type,point}) {
+  if (op === 'click') {
+    // Keep press and release in one round trip, validating the tab for each.
+    const mouse = {op:'mouse',tabId,url,point};
+    await boardOperation({...mouse,type:'mousePressed'});
+    return boardOperation({...mouse,type:'mouseReleased'});
+  }
   if (op === 'active') return await activeTab() || null;
   if (op === 'detach') {
     if (tabId === ownedTab) await detach();

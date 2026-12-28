@@ -141,12 +141,20 @@ try {
     import {Chess} from '/chess.js';
     const game = new Chess();
     game.move('Nf3');
+    function legalSquares() {
+      const dests = new Map();
+      for (const {from,to} of game.moves({verbose:true})) {
+        if (!dests.has(from)) dests.set(from,[]);
+        dests.get(from).push(to);
+      }
+      return dests;
+    }
     const board = Chessground(document.querySelector('.main-board'),{
       fen:game.fen(),turnColor:'black',orientation:'black',animation:{enabled:false},
-      movable:{color:'black',free:true,events:{after:(from,to)=>{
+      movable:{color:'black',free:false,dests:legalSquares(),events:{after:(from,to)=>{
         if (window.ignoreMove) {
           window.unchanged++;
-          board.set({fen:game.fen(),turnColor:'black'});
+          board.set({fen:game.fen(),turnColor:'black',movable:{dests:legalSquares()}});
           return;
         }
         const move=makeMove({from,to});
@@ -157,7 +165,7 @@ try {
     window.played=[];
     function makeMove(san) {
       const move=game.move(san);
-      board.set({fen:game.fen(),turnColor:game.turn()==='w'?'white':'black',movable:{color:'black'}});
+      board.set({fen:game.fen(),turnColor:game.turn()==='w'?'white':'black',movable:{color:'black',dests:legalSquares()}});
       document.querySelector('a').hash='#'+game.history().length;
       document.querySelector('l4x').insertAdjacentHTML('beforeend','<kwdb>'+move.san+'</kwdb>');
       return move.san;
@@ -265,9 +273,11 @@ try {
   await down();
   await wait(site,'window.unchanged===1');
   assert.equal(await panel.evaluate('document.querySelector("#playStatus").innerText.includes("Ctrl зажат")'),false);
-  await delay(1900);
-  assert.equal(await site.evaluate('window.unchanged'),1);
+  await site.evaluate('window.ignoreMove=false');
+  await wait(site,'window.played.length===7');
   await up();
+  await delay(600);
+  assert.equal(await site.evaluate('window.played.length'),7);
   assert.deepEqual(errors,[]);
   console.log('Chrome • Ctrl+C ignored, two moves while held, release stops, direct tap and tap during search',await site.evaluate('window.played'));
 

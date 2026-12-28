@@ -67,12 +67,18 @@ function fixture(url=bots) {
   for (const name of ['sites',chessPage(url).site,'board']) runInContext(source(name),ctx);
   function message(type='position',fields={}) {
     let result;
-    listener({type,enabled:true,metadata:board.meta ?? {fen:board.fen,color:board.playingAs},...fields},
-      {id:'test'},value=>result=value);
-    return result;
+    let resolve;
+    const deferred=listener({type,enabled:true,metadata:board.meta ?? {fen:board.fen,color:board.playingAs},...fields},
+      {id:'test'},value=>{result=value;resolve?.(value);});
+    return deferred ? new Promise(done=>{resolve=done;}) : result;
   }
   function key(name,value='Control') {events[name]({isTrusted:true,key:value});}
-  function click({x,y}) {events.pointerdown({isTrusted:true,button:0,target:board,clientX:x,clientY:y});}
+  function click({x,y}) {
+    let blocked=false;
+    events.pointerdown({isTrusted:true,button:0,target:board,clientX:x,clientY:y,
+      preventDefault(){blocked=true;},stopImmediatePropagation:noop});
+    return !blocked;
+  }
   return {board,load,message,ctx,key,click};
 }
 
@@ -136,7 +142,7 @@ test('A FEN-only board can receive a move only while its FEN still matches',()=>
   board.fen=position().fen();
   assert.equal(message('destination',move),false);
   board.fen=game.fen();
-  board.shadowRoot={querySelectorAll:()=>original};
+  board.shadowRoot={querySelectorAll:s=>s.startsWith('.piece:not') ? original : []};
   assert.equal(message().state.kind,'game');
   assert.equal(matchBoard(message().state).fen(),game.fen());
 });
@@ -165,13 +171,13 @@ function runnerFixture({ctx,message,click},search,background) {
     localStorage:{paused:'true',holdCtrl:'true'},window:{addEventListener:noop},
     document:{documentElement:{},body:element('body'),getElementById:element,querySelectorAll:()=>[],createElement:element},
     Option:class {},chessPage,parseLimit,position,matchBoard,languageOf,translate,decimal,
-    search,
+    search,warmEngine:noop,
     chrome:{runtime:{id:'test',onMessage:background?.onMessage ?? hook,sendMessage:async request=>{
-      const {op,data,type,point}=request;
+      const {op,data,point}=request;
       if (background && op) return {ok:true,value:await background.command(request)};
       if (op==='active') return {ok:true,value:{id:1,url:ctx.location.href,active:true}};
       if (op==='board') return {ok:true,value:message(data.type,data)};
-      if (op==='mouse' && type==='mousePressed') {
+      if (op==='click') {
         clicks.push([point.x,point.y]);
         click(point);
       }
@@ -215,6 +221,36 @@ test('Ctrl sends exactly the displayed move on game, analysis and unfamiliar boa
     await runner.sync();
     await runner.sync();
     assert.deepEqual(clicks,[[360,520],[360,360]]);
+  }
+});
+
+test('A search during animation is used only after the board confirms the same FEN',async()=>{
+  for (const match of [true,false]) {
+    const page=fixture(study);
+    const {board,load,ctx}=page;
+    const expected=replay(['e4']);
+    const actual=match ? expected : replay(['d4']);
+    load(expected);
+    board.pieces[0].matches=()=>true;
+    ctx.document.createElementNS=()=>({dataset:{},style:{},setAttribute:noop,append:noop,remove:noop});
+    ctx.document.documentElement={append:noop};
+    const calls=[];
+    const {runner,clicks}=runnerFixture(page,async(game,limit,signal)=>{
+      calls.push({fen:game.fen(),signal});
+      return {uci:game.fen()===expected.fen() ? 'e7e5' : 'd7d5'};
+    });
+    await runInContext('paused=false;sync()',runner);
+    await settle();
+    assert.equal(calls[0].fen,expected.fen());
+    assert.equal(runInContext('candidate',runner),undefined);
+    assert.equal(runInContext('arrow',runner),undefined);
+    assert.deepEqual(clicks,[]);
+    load(actual);
+    await runner.sync();
+    await settle();
+    assert.equal(calls.length,match ? 1 : 2);
+    assert.equal(calls[0].signal.aborted,!match);
+    assert.equal(runInContext('candidate.uci',runner),match ? 'e7e5' : 'd7d5');
   }
 });
 
@@ -306,6 +342,141 @@ test('Release after selection completes the pair, but Esc and a changed board ca
     const to=message('destination',move);
     if (action==='release') assert.deepEqual({...to},{x:360,y:360});
     else assert.equal(to,false);
+  }
+});
+
+function selectedSource(page) {
+  const {board,ctx}=page;
+  const query=board.querySelectorAll;
+  const selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:320,top:480,width:80,height:80})};
+  ctx.getComputedStyle=()=>({visibility:'visible',opacity:'1'});
+  board.querySelectorAll=s=>s.includes('selected')?[selected]:query(s);
+  return ()=>{board.querySelectorAll=query;};
+}
+
+test('Destination waits for delayed selection only, with cancellation and a frame timeout',async()=>{
+  for (const action of ['render','immediate','timeout','escape','move','blur']) {
+    const page=lichessFixture('https://lichess.org/analysis');
+    const {ctx,key,message,click,load}=page;
+    let frame,timeout;
+    ctx.requestAnimationFrame=fn=>{frame=fn;};
+    ctx.setTimeout=(fn,ms)=>{if(ms===100) timeout=fn;};
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');key('keyup');
+    click(message('prepare',move));
+    if (action==='immediate') selectedSource(page);
+    const dest=message('destination',move);
+    if (action==='immediate') {
+      assert.equal(frame,undefined);
+      assert.deepEqual({...dest},{x:360,y:360});
+      continue;
+    }
+    if (action==='render') selectedSource(page);
+    if (action==='escape') key('keydown','Escape');
+    if (action==='move') load(replay(['d4']));
+    if (action==='blur') ctx.document.hasFocus=()=>false;
+    if (action==='timeout') timeout();
+    for (let i=0;frame && i<3;i++) {
+      const callback=frame;
+      frame=undefined;
+      callback();
+    }
+    if (action==='render') assert.deepEqual({...await dest},{x:360,y:360});
+    else assert.equal(await dest,false);
+  }
+});
+
+test('A transient animation after the source click does not orphan the selected piece',()=>{
+  for (const page of [fixture(study),lichessFixture('https://lichess.org/analysis')]) {
+    const {board,key,message,click,ctx}=page;
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');ctx.time+=400;
+    click(message('prepare',move));
+    selectedSource(page);
+    board.pieces.push(board.pieces[0]);
+    message('finish',move);
+    assert.equal(message().state.pieces,null);
+    board.pieces.pop();
+    assert.equal(message().ready,true);
+    assert.equal(message('prepare',move).resume,true);
+    assert.deepEqual({...message('destination',move)},{x:360,y:360});
+  }
+});
+
+test('A missed destination with the original piece still selected can recover under Ctrl or a new tap',()=>{
+  for (const mode of ['hold','tap','release','fresh','manual']) {
+    for (const page of [fixture(study),lichessFixture('https://lichess.org/analysis')]) {
+      const {key,message,click,ctx,load}=page;
+      const move={key:message().key,uci:'e2e4'};
+      key('keydown');
+      if (mode==='tap') key('keyup');
+      ctx.time+=400;
+      click(message('prepare',move));
+      const clear=selectedSource(page);
+      click(message('destination',move));
+      message('finish',move);
+      if (mode==='manual') click({x:10,y:30});
+      if (mode==='release' || mode==='fresh') key('keyup');
+      assert.equal(message().ready,false);
+      ctx.time+=200;
+      if (mode==='fresh') {key('keydown');key('keyup');}
+      if (mode==='release' || mode==='manual') {
+        assert.equal(message().ready,false);
+        continue;
+      }
+      assert.equal(message().ready,true,mode);
+      assert.equal(message('prepare',move).resume,true);
+      click(message('destination',move));
+      message('finish',move);
+      clear();
+      load(replay(['e4']));
+      assert.equal(message().ready,mode==='hold');
+    }
+  }
+});
+
+test('A delayed board update cancels a destination retry, and retries have a hard limit',()=>{
+  for (const late of [false,true]) {
+    const page=fixture(study);
+    const {message,key,click,ctx}=page;
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');key('keyup');
+    click(message('prepare',move));
+    const clear=selectedSource(page);
+    for (let attempt=0;attempt<3;attempt++) {
+      click(message('destination',move));
+      message('finish',move);
+      ctx.time+=400;
+      assert.equal(message().ready,attempt<2);
+      if (late) {
+        clear();
+        assert.equal(message('prepare',move),false);
+        break;
+      }
+      if (attempt<2) assert.equal(message('prepare',move).resume,true);
+    }
+    assert.equal(message().ready,false);
+  }
+});
+
+test('A held Ctrl survives a blank frame on the same game page but a tap never carries over',()=>{
+  for (const hold of [true,false]) {
+    for (const page of [fixture(bots),lichessFixture(lichess)]) {
+      const {board,ctx,key,message,load}=page;
+      if (ctx.location.href===lichess) board.meta={};
+      message();
+      key('keydown');
+      if (!hold) key('keyup');
+      ctx.time+=350;
+      const query=ctx.document.querySelectorAll;
+      ctx.document.querySelectorAll=()=>[];
+      assert.equal(message().ready,false);
+      ctx.document.querySelectorAll=query;
+      load(replay(['e4','e5']));
+      assert.equal(message().ready,hold);
+      if (hold) key('keyup');
+      assert.equal(message().ready,false);
+    }
   }
 });
 
@@ -415,6 +586,8 @@ function lichessFixture(url) {
   board.closest=sel=>sel==='.orientation-black' && board.flipped ? board :
     sel.startsWith('main,') ? ctx.document : null;
   board.querySelectorAll=sel=>sel.startsWith('piece:not') ? board.pieces :
+    sel==='square.move-dest' ? (board.dests || []).map(i=>({getBoundingClientRect:box(i)})) :
+    sel.includes('premove') && board.premove ? [{getBoundingClientRect:box(36)}] :
     sel==='square.last-move' ? (board.lastMove || []).map(i=>({getBoundingClientRect:box(i)})) : [];
   const mini={closest:()=>true,getBoundingClientRect:box(0)};
   ctx.getComputedStyle=()=>({visibility:'visible'});
@@ -528,6 +701,14 @@ function lichessSession(page,search,onMove=noop) {
   runInContext(source('background'),worker);
   const command=request=>worker.boardOperation(request);
   const {runner,element}=runnerFixture(page,search,{onMessage:{addListener:fn=>notify=fn},command});
+  function enableEvents() {
+    ctx.MutationObserver=class {
+      constructor(fn){this.fn=fn;}
+      observe(){ctx.changed=this.fn;}
+      disconnect(){ctx.changed=noop;}
+    };
+    ctx.chrome.runtime.sendMessage=async msg=>notify(msg,{id:'test',tab:{id:1},frameId:0});
+  }
   function change(url,reload=false) {
     ctx.location.href=url;
     updated(1,{status:'loading'});
@@ -541,9 +722,38 @@ function lichessSession(page,search,onMove=noop) {
   }
   runner.now=()=>ctx.time;
   runInContext('paused=false;Date.now=now',runner);
-  return {change,poll,actions,connections,command,element,runner,
+  return {change,poll,actions,connections,command,element,runner,enableEvents,
     failOnce:()=>{failAttach=true;},detach:reason=>detached({tabId:1},reason)};
 }
+
+test('A tap and a held Ctrl react to board changes even during a click, without another poll',async()=>{
+  const page=lichessFixture('https://lichess.org/analysis');
+  const {ctx,board,key,load}=page;
+  ctx.site={analysis:{node:{fen:board.fen}}};
+  const moves=['e2e4','e7e5','g1f3','b8c6'];
+  let count=0,hold;
+  ctx.setTimeout=(fn,ms)=>{if(ms===301) hold=fn;};
+  const session=lichessSession(page,async()=>({uci:moves[count++]}),ply=>{
+    ctx.time+=100;
+    load(replay(moves.slice(0,ply)));
+    ctx.site.analysis.node.fen=board.fen;
+    if (ply===3) key('keyup');
+    ctx.changed();
+  });
+  session.enableEvents();
+  await session.poll();
+  key('keydown');key('keyup');
+  await settle();
+  assert.equal(session.actions.length,4);
+  assert.equal(count,2);
+  key('keydown');
+  ctx.time+=301;
+  hold();
+  await settle();
+  assert.equal(session.actions.length,12);
+  assert.equal(count,4);
+  assert.deepEqual(session.connections,['attach']);
+});
 
 test('One Ctrl hold plays six alternating analysis plies with one debugger attachment until real reload',async()=>{
   const base='https://lichess.org/analysis';
@@ -808,6 +1018,7 @@ test('Live Ctrl release before polling, interrupted selection and manual cancell
   const original=board.querySelectorAll;
   const selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:320,top:480,width:80,height:80})};
   board.querySelectorAll=s=>s.startsWith('square.selected')?[selected]:original(s);
+  board.dests=[36];
   message('finish',move);
   assert.equal(message().ready,true);
   assert.equal(message('prepare',move).resume,true);
@@ -815,6 +1026,338 @@ test('Live Ctrl release before polling, interrupted selection and manual cancell
   key('keydown','Escape');
   assert.equal(message('destination',move),false);
   assert.equal(message().ready,false);
+});
+
+test('Live Lichess refuses premoves before selection, after selection and at dispatch',()=>{
+  const page=lichessFixture(lichess);
+  const {board,ctx,key,message,click}=page;
+  const move={key:message().key,uci:'e2e4'};
+  assert.equal(message().state.kind,'game'); // Even with a separate analysis FEN.
+  key('keydown');ctx.time+=350;
+  board.premove=true;
+  assert.equal(message('prepare',move),false);
+  board.premove=false;
+  assert.ok(click(message('prepare',move)));
+  selectedSource(page);
+  assert.equal(message('destination',move),false);
+  board.dests=[44]; // e3 is legal, e4 is not marked.
+  assert.equal(message('destination',move),false);
+  board.dests=[36];
+  board.premove=true;
+  assert.equal(message('destination',move),false);
+  board.premove=false;
+  const to=message('destination',move);
+  assert.ok(to);
+  board.premove=true;
+  assert.equal(click(to),false);
+  board.premove=false;
+  assert.equal(message().ready,true);
+  assert.equal(message('prepare',move).resume,true);
+  const retry=message('destination',move);
+  ctx.document.title='Ход соперника';
+  assert.equal(click(retry),false);
+  assert.equal(message().ready,false);
+});
+
+test('A changed Lichess suggestion releases only the extension’s own unfinished selection',()=>{
+  const page=lichessFixture(lichess);
+  const {key,message,click,ctx}=page;
+  const move={key:message().key,uci:'e2e4'};
+  key('keydown');ctx.time+=350;
+  const from=message('prepare',move);
+  click(from);
+  const clear=selectedSource(page);
+  message('finish',move);
+  move.uci='g1f3';
+  const release=message('prepare',move);
+  assert.deepEqual({...release},{...from});
+  assert.ok(click(release));
+  assert.equal(message('destination',move),false);
+  clear();
+  assert.equal(message().ready,true);
+  assert.deepEqual({...message('prepare',move)},{x:520,y:600});
+});
+
+test('Black can castle on a flipped Lichess board only via the marked square',()=>{
+  const {board,ctx,key,message,click,load}=lichessFixture(lichess);
+  board.flipped=true;
+  load(position('r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1'));
+  const move={key:message().key,uci:'e8g8'};
+  key('keydown');ctx.time+=350;
+  const from=message('prepare',move);
+  assert.deepEqual({...from},{x:280,y:600});
+  assert.ok(click(from));
+  const query=board.querySelectorAll;
+  const selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:240,top:560,width:80,height:80})};
+  board.querySelectorAll=s=>s.startsWith('square.selected')?[selected]:query(s);
+  assert.equal(message('destination',move),false);
+  message('finish',move);
+  assert.equal(message().notice,'needLegalMoves');
+  board.dests=[7];
+  assert.equal(message('prepare',move).resume,true);
+  const to=message('destination',move);
+  assert.deepEqual({...to},{x:40,y:600});
+  board.dests=[6]; // The previous coordinates are no longer legal.
+  assert.equal(click(to),false);
+  assert.equal(message('prepare',move).resume,true);
+  assert.deepEqual({...message('destination',move)},{x:120,y:600});
+});
+
+test('Live Lichess requires the actual reply even with a stale title, a capture and a new Ctrl press',()=>{
+  const page=lichessFixture(lichess);
+  const {board,ctx,key,message,click,load}=page;
+  const game=replay(['e4','d5']);
+  load(game);
+  const move={key:message().key,uci:'e4d5'};
+  key('keydown');ctx.time+=400;
+  click(message('prepare',move));
+  const query=board.querySelectorAll;
+  const selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:320,top:320,width:80,height:80})};
+  board.querySelectorAll=s=>s.startsWith('square.selected')?[selected]:query(s);
+  board.dests=[27];
+  assert.ok(click(message('destination',move)));
+  message('finish',move);
+  board.querySelectorAll=query;
+  game.move('exd5');load(game);
+  assert.equal(message().ready,false);
+  key('keyup');key('keydown');ctx.time+=500;
+  assert.equal(message().ready,false);
+  game.move('Nf6');load(game);
+  board.lastMove=[36,27]; // The previous highlight still shows White's pawn.
+  assert.equal(message().ready,false);
+  board.lastMove=[6,21];
+  assert.equal(message().ready,true);
+});
+
+test('Lichess sees a recapture by an identical pawn even between two snapshots',()=>{
+  for (const skip of [false,true]) {
+    const page=lichessFixture(lichess);
+    const {board,ctx,key,message,click,load}=page;
+    const game=replay(['e4','d5','exd5','c6']);
+    load(game);
+    const move={key:message().key,uci:'d5c6'};
+    key('keydown');ctx.time+=350;
+    assert.ok(click(message('prepare',move)));
+    const query=board.querySelectorAll;
+    const selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:240,top:240,width:80,height:80})};
+    board.querySelectorAll=s=>s.startsWith('square.selected')?[selected]:query(s);
+    board.dests=[18];
+    assert.ok(click(message('destination',move)));
+    message('finish',move);
+    board.querySelectorAll=query;
+    game.move('dxc6');load(game);
+    if (!skip) {
+      ctx.time+=2000;
+      assert.equal(message().ready,false);
+    }
+    game.move('bxc6');load(game);
+    assert.equal(message().ready,true);
+    key('keyup');
+    assert.equal(message().ready,false);
+  }
+});
+
+test('A live Lichess hold recovers a lost move with or without the original selection',()=>{
+  for (const keepSelected of [false,true]) {
+    const page=lichessFixture(lichess);
+    const {board,ctx,key,message,click,load}=page;
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');ctx.time+=350;
+    let clear;
+    for (let attempt=0;attempt<5;attempt++) {
+      assert.equal(message().ready,true,'attempt '+attempt);
+      const source=message('prepare',move);
+      if (attempt && keepSelected) assert.ok(source.resume);
+      else {
+        assert.ok(click(source));
+        clear=selectedSource(page);
+        board.dests=[36];
+      }
+      assert.ok(click(message('destination',move)));
+      message('finish',move);
+      if (!keepSelected) clear();
+      assert.equal(message().ready,false);
+      ctx.time+=5000;
+    }
+    if (keepSelected) clear();
+    load(replay(['e4']));
+    assert.equal(message().ready,false);
+    ctx.time+=6000;
+    assert.equal(message().ready,false);
+    load(replay(['e4','c5']));
+    assert.equal(message().ready,true);
+    key('keyup');
+    assert.equal(message().ready,false);
+  }
+});
+
+test('Live recovery respects manual input, release, late moves and the premove guard',()=>{
+  for (const action of ['release','escape','manual','late','premove','tap','disabled','releaseAfterSource']) {
+    const page=lichessFixture(lichess);
+    const {board,ctx,key,message,click,load}=page;
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');
+    if (action==='tap') key('keyup');
+    ctx.time+=350;
+    click(message('prepare',move));
+    const clear=selectedSource(page);
+    board.dests=[36];
+    click(message('destination',move));
+    message('finish',move);
+    clear();
+    if (action==='release') key('keyup');
+    if (action==='escape') key('keydown','Escape');
+    if (action==='manual') click({x:15,y:25});
+    if (action==='late') load(replay(['e4']));
+    if (action==='premove') board.premove=true;
+    if (action==='disabled') message('position',{enabled:false});
+    ctx.time+=2000;
+    if (action==='releaseAfterSource') {
+      assert.ok(message().ready);
+      click(message('prepare',move));
+      selectedSource(page);
+      key('keyup');
+      assert.equal(message('destination',move),false);
+    }
+    assert.equal(message().ready,false,action);
+    assert.equal(message('prepare',move),false,action);
+  }
+});
+
+test('A delayed live heartbeat suspends clicks until a fresh snapshot and preserves only an uninterrupted hold',()=>{
+  for (const action of ['hold','release','stop','escape','disabled','tap']) {
+    const page=lichessFixture(lichess);
+    const {ctx,key,message}=page;
+    let expire;
+    ctx.setTimeout=(fn,ms)=>{if(ms===1800) expire=fn;};
+    const move={key:message().key,uci:'e2e4'};
+    key('keydown');
+    if (action==='tap') key('keyup');
+    ctx.time+=1900;
+    expire();
+    assert.equal(message('prepare',move),false);
+    if (action==='release') key('keyup');
+    if (action==='escape') key('keydown','Escape');
+    if (action==='stop') message('stop',move);
+    if (action==='disabled') message('position',{enabled:false});
+    assert.equal(message().ready,action==='hold',action);
+  }
+});
+
+test('A transient Lichess board read failure invalidates the search without releasing Ctrl',async()=>{
+  const page=lichessFixture(lichess);
+  const {ctx,key,message,load,board}=page;
+  let blocked=false;
+  page.message=(type,data)=>{
+    if (blocked && type==='position') throw Error('Temporary read failure');
+    return message(type,data);
+  };
+  const session=lichessSession(page,async()=>({uci:'e2e4'}));
+  await session.poll();
+  key('keydown');ctx.time+=350;
+  blocked=true;
+  await session.poll();
+  assert.equal(session.actions.length,0);
+  blocked=false;
+  load(replay(['e4']));
+  board.lastMove=[52,36];
+  await session.poll();
+  assert.equal(message().holding,true);
+  assert.equal(session.actions.length,0);
+  key('keyup');
+});
+
+test('A live hold recovers two ignored pairs via timed wakes alone, then waits for the real reply',async()=>{
+  const page=lichessFixture(lichess);
+  const {ctx,board,key,click,load}=page;
+  const timers=new Map();
+  ctx.setTimeout=(fn,ms)=>{timers.set(ms,fn);};
+  let clear,attempts=0;
+  page.click=point=>{
+    assert.ok(click(point));
+    if (!clear) {
+      clear=selectedSource(page);
+      board.dests=[36];
+    } else {
+      clear();clear=undefined;
+      board.dests=[];
+      if (++attempts===3) {
+        load(replay(['e4']));
+        ctx.changed();
+      }
+    }
+  };
+  const session=lichessSession(page,async()=>({uci:'e2e4'}));
+  session.enableEvents();
+  await session.poll();
+  key('keydown');
+  for (const [ms,count] of [[301,1],[500,2],[1000,3],[2000,3]]) {
+    ctx.time+=ms;
+    timers.get(ms)();
+    await settle();
+    assert.equal(attempts,count);
+  }
+  assert.equal(session.actions.length,12);
+  assert.deepEqual(session.connections,['attach']);
+  key('keyup');
+});
+
+test('Lichess holds Ctrl through 16 replies, transient review and a dropped debugger event',async()=>{
+  const page=lichessFixture(lichess);
+  const {board,ctx,key,load}=page;
+  const game=position();
+  const lines='e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2 Bb7 Bc2 Re8 Nf1 Bf8 Ng3 g6 a4 c5 d5 c4'.split(' ');
+  let selected,miss=true,played=0,review=false;
+  const query=board.querySelectorAll;
+  board.querySelectorAll=s=>s.startsWith('square.selected') && selected ? [selected] : query(s);
+  const documentQuery=ctx.document.querySelectorAll;
+  ctx.document.querySelectorAll=s=>s.startsWith('button.repeatable') && review ?
+    [{dataset:{}},{dataset:{}},{disabled:false,dataset:{ply:String(game.history().length+1)}}] : documentQuery(s);
+  const index=s=>(8-Number(s[1]))*8+s.charCodeAt(0)-97;
+  const click=page.click;
+  page.click=point=>{
+    if (miss) {miss=false;return;}
+    assert.equal(game.turn(),'w');
+    const move=position(game.fen()).move(lines[played*2]);
+    const i=index(selected ? move.to : move.from);
+    assert.deepEqual([point.x,point.y],[i%8*80+40,Math.floor(i/8)*80+40]);
+    assert.ok(click(point));
+    if (!selected) {
+      board.dests=[index(move.to)];
+      selected={getClientRects:()=>[{}],getBoundingClientRect:()=>({left:point.x-40,top:point.y-40,width:80,height:80})};
+    } else {
+      selected=undefined;
+      board.dests=[];
+      game.move(lines[played*2]);played++;
+      load(game);
+    }
+  };
+  const session=lichessSession(page,async g=>{
+    assert.equal(g.turn(),'w');
+    const move=position(g.fen()).move(lines[played*2]);
+    return {uci:move.from+move.to};
+  });
+  await session.poll();
+  key('keydown');ctx.time+=400;
+  await session.poll(); // Chrome acknowledged the press but it never reached the page.
+  ctx.time+=500;
+  for (let i=0;i<16;i++) {
+    await session.poll();
+    assert.equal(played,i+1);
+    const events=session.actions.length;
+    await session.poll();
+    ctx.time+=200;
+    await session.poll();
+    assert.equal(session.actions.length,events);
+    if (i===15) break;
+    game.move(lines[2*i+1]);load(game);
+    review=true;
+    await session.poll();
+    review=false;
+    ctx.time+=150;
+  }
+  key('keyup');
+  assert.deepEqual(session.connections,['attach','detach','attach']);
 });
 
 test('A skipped intermediate position retains castling and en passant after a fast reply',async()=>{

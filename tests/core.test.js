@@ -3,7 +3,50 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {position,matchBoard,replay,moveInfo,scoreText} from '../extension/chess-core.js';
-import {parseLimit} from '../extension/engine.js';
+import {parseLimit,search,warmEngine} from '../extension/engine.js';
+
+test('Stockfish stays warm and drains a stopped search before the next position', async t=>{
+  const original=globalThis.Worker;
+  const workers=[],commands=[];
+  globalThis.Worker=class {
+    constructor(){workers.push(this);}
+    postMessage(command){commands.push(command);}
+    emit(data){this.onmessage({data});}
+    terminate(){}
+  };
+  t.after(()=>{
+    workers.at(-1)?.onerror();
+    if (original) globalThis.Worker=original;
+    else delete globalThis.Worker;
+  });
+  warmEngine();
+  const engine=workers[0], limit={milliseconds:100};
+  const first=new AbortController();
+  const stale=search(position(),limit,first.signal);
+  first.abort();
+  await assert.rejects(stale,{name:'AbortError'});
+  const active=new AbortController();
+  const old=search(position(),limit,active.signal);
+  engine.emit('uciok');
+  engine.emit('readyok');
+  assert.deepEqual(commands,['uci','isready','position fen '+position().fen(),'go movetime 100']);
+  active.abort();
+  await assert.rejects(old,{name:'AbortError'});
+  const next=search(replay(['e4']),limit,new AbortController().signal);
+  assert.equal(commands.at(-1),'stop');
+  engine.emit('info depth 22 score cp 999 pv e2e4');
+  engine.emit('bestmove e2e4');
+  assert.equal(commands.at(-2),'position fen '+replay(['e4']).fen());
+  engine.emit('bestmove e7e5');
+  const result=await next;
+  assert.equal(result.uci,'e7e5');
+  assert.equal(result.depth,0);
+  const third=search(position(),{milliseconds:60000,depth:8},new AbortController().signal);
+  assert.equal(commands.at(-1),'go movetime 60000 depth 8');
+  engine.emit('bestmove d2d4');
+  assert.equal((await third).uci,'d2d4');
+  assert.equal(workers.length,1);
+});
 
 test('Time accepts seconds in either locale and rejects malformed limits',()=>{
   for (const [seconds,ms] of [['0,01',10],['.1',100],['0.75',750],[' 1,235 ',1235],['120',120000]]) {
