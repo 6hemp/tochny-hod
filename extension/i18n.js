@@ -13,7 +13,7 @@ export const messages = {
   checkUpdate: ["Проверить сейчас","Check now","Vérifier maintenant"],
   downloadUpdate: ["Скачать ZIP","Download ZIP","Télécharger le ZIP"],
   releasePage: ["Открыть релиз","View release","Voir la version"],
-  updateHelp: ["Распакуйте ZIP и замените файлы в папке extension. На странице chrome://extensions/ перезагрузите расширение и обновите вкладки с досками.","Extract the ZIP and replace the files in the extension folder. Reload the extension at chrome://extensions/ and refresh the board tabs.","Extrayez le ZIP et remplacez les fichiers du dossier extension. Rechargez l’extension sur chrome://extensions/ puis actualisez les onglets des échiquiers."],
+  updateHelp: ["Распакуйте ZIP. Из папки tochny-hod-… скопируйте содержимое extension в установленную папку extension с заменой файлов. Перезагрузите расширение на chrome://extensions/ и обновите вкладки с досками.","Extract the ZIP. Inside tochny-hod-…, copy the contents of extension into your existing extension folder and replace the files. Reload the extension at chrome://extensions/ and refresh the board tabs.","Extrayez le ZIP. Dans tochny-hod-…, copiez le contenu du dossier extension dans le dossier extension installé en remplaçant les fichiers. Rechargez l’extension sur chrome://extensions/ puis actualisez les onglets des échiquiers."],
   language: ["Язык","Language","Langue"],
   donate: ["Поддержать автора на Boosty","Support the creator on Boosty","Soutenir l’auteur sur Boosty"],
   background: ["Фоновый режим","Run in background","Mode arrière-plan"],

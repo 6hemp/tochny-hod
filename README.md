@@ -4,24 +4,26 @@
 
 ## Русский
 
-[**Версия 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4) · Google Chrome 116 или новее для компьютера
+[**Версия 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) · Google Chrome 116 или новее для компьютера
 
 «Точный ход» помогает разбирать шахматные позиции на Lichess и Chess.com. Движок Stockfish 19 Lite работает на вашем компьютере. Зелёная стрелка показывает рекомендуемый ход, а в панели видны оценка позиции, глубина поиска и возможное продолжение.
 
-[**Что изменилось в 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+[**Что изменилось в 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
-Расширение теперь сообщает о новых стабильных релизах на GitHub. Нажмите номер версии под названием в мини-окне или боковой панели, чтобы проверить обновления вручную. Если вы пользуетесь более ранней версией, установите это обновление из ZIP по инструкции ниже.
+Кнопка **Скачать ZIP** в мини-окне и боковой панели теперь загружает архив нужной версии напрямую с GitHub. Это устраняет сбой при перенаправлении на сервер файлов релиза.
+
+Если в версии 2.2.4 кнопка не работает, [скачайте ZIP версии 2.2.5 по прямой ссылке](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). После распаковки откройте `tochny-hod-2.2.5/extension`.
 
 ### Установка в Google Chrome
 
 Движок уже входит в комплект. Для установки достаточно Chrome и распакованного архива. Git, Node.js и токен Lichess не нужны.
 
-1. Откройте страницу релиза, найдите раздел **Assets** и скачайте установочный архив [`Tochny-Hod-Chrome-2.2.4.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.4/Tochny-Hod-Chrome-2.2.4.zip). [Релиз 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+1. Откройте страницу релиза, найдите раздел **Assets** и скачайте установочный архив [`Tochny-Hod-Chrome-2.2.5.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.5/Tochny-Hod-Chrome-2.2.5.zip). [Релиз 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) Если загрузка прерывается, [скачайте ZIP напрямую с GitHub](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). Папка `extension` находится внутри `tochny-hod-2.2.5`.
 2. Распакуйте ZIP в постоянную папку, например в «Документы». В Windows нажмите на архив правой кнопкой мыши и выберите **Извлечь всё**. В macOS дважды щёлкните по архиву. В Linux воспользуйтесь архиватором.
 3. Откройте распакованный проект. Найдите папку **`extension`** и убедитесь, что прямо внутри неё лежит файл `manifest.json`.
 4. Вставьте `chrome://extensions/` в адресную строку Chrome и нажмите **Enter**.
 5. В правом верхнем углу включите **Режим разработчика**. Слева вверху нажмите **Загрузить распакованное расширение**.
-6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией [**2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4).
+6. Выберите папку **`extension`** целиком. На странице расширений должна появиться включённая карточка **Точный ход** с версией [**2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5).
 7. Нажмите значок пазла рядом с адресной строкой и закрепите расширение кнопкой с булавкой. На панели инструментов появится ладья. Оставьте папку на диске, чтобы Chrome мог загружать из неё файлы.
 
 ### Как пользоваться
@@ -75,7 +77,7 @@
 
 Для проверки Chrome использует `alarms` и `storage`. Расширение запрашивает у GitHub только сведения о релизе, без шахматных позиций и адресов вкладок. Результат хранится локально. Если GitHub недоступен, расширение повторит проверку позже. Установка обновления из ZIP выполняется вручную.
 
-**Обновление.** Скачайте и распакуйте установочный ZIP из раздела **Assets** на странице релиза. Замените содержимое установленной папки `extension`, сохранив её путь. Откройте `chrome://extensions/`, нажмите круглую стрелку на карточке расширения, проверьте номер версии и обновите вкладки с досками. [Релиз 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+**Обновление.** Распакуйте ZIP и найдите папку `extension` с файлом `manifest.json`. Скопируйте её содержимое в прежнюю папку `extension` с заменой файлов. Сохраните путь к папке. Откройте `chrome://extensions/`, нажмите круглую стрелку на карточке расширения, проверьте номер версии и обновите вкладки с досками. [Релиз 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
 | Проблема | Что проверить |
 | --- | --- |
@@ -99,24 +101,26 @@
 
 ## English
 
-[**Precise Move 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4) · Google Chrome 116 or later for desktop
+[**Precise Move 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) · Google Chrome 116 or later for desktop
 
 Precise Move helps you study chess positions on Lichess and Chess.com. Stockfish 19 Lite runs on your computer. A green arrow shows the recommended move. The panel displays an evaluation, search depth, and a possible continuation.
 
-[**What changed in 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+[**What changed in 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
-The extension now notifies you when a new stable release is available on GitHub. Click the version number below the title in the popup or side panel to check manually. If you have an earlier version, install this update from the ZIP using the steps below.
+**Download ZIP** in the popup and side panel now downloads the selected version directly from GitHub. This avoids a redirect that could interrupt the download.
+
+If the button fails in version 2.2.4, [download the 2.2.5 ZIP directly](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). Extract the archive and open `tochny-hod-2.2.5/extension`.
 
 ### Install in Google Chrome
 
 The ZIP includes the engine. You can install the extension without Git, Node.js, or a Lichess token.
 
-1. Open the release page, expand **Assets**, and download [`Tochny-Hod-Chrome-2.2.4.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.4/Tochny-Hod-Chrome-2.2.4.zip). [Release 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+1. Open the release page, expand **Assets**, and download [`Tochny-Hod-Chrome-2.2.5.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.5/Tochny-Hod-Chrome-2.2.5.zip). [Release 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) If the download fails, [download the ZIP directly from GitHub](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). Find `extension` inside `tochny-hod-2.2.5`.
 2. Extract the ZIP to a permanent location such as Documents. On Windows, right-click the ZIP and choose **Extract All**. On macOS, double-click the ZIP. On Linux, use your archive manager.
 3. Find the **`extension`** folder in the extracted project. Check that you can see `manifest.json` directly inside it.
 4. Paste `chrome://extensions/` into Chrome’s address bar and press **Enter**.
 5. Turn on **Developer mode** at the top right. Click **Load unpacked** at the top left.
-6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version [**2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4) and is enabled. The name on the card follows Chrome’s language.
+6. Select the **`extension`** folder itself. Check that the **Precise Move** card shows version [**2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) and is enabled. The name on the card follows Chrome’s language.
 7. Click the puzzle-piece icon beside the address bar and pin the extension. Look for the rook icon in the toolbar. Keep the extracted folder in place so Chrome can load it.
 
 ### Try your first position
@@ -168,7 +172,7 @@ After an unexpected disconnect, the debugger reconnects on demand. A held key al
 
 Chrome uses `alarms` and `storage` for these checks. The extension requests only release information from GitHub and sends no positions or tab URLs. It saves the result locally and retries later if GitHub is unavailable. Installing the ZIP update is a manual step.
 
-**Updating.** Download the ZIP from **Assets** on the release page, extract it, and replace the contents of the installed `extension` folder at the same path. Open `chrome://extensions/`, click **Reload** on the extension card, check the version, and refresh the board tabs. [Release 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+**Updating.** Extract the ZIP and find the `extension` folder containing `manifest.json`. Copy its contents into your existing `extension` folder, replacing the files at the same path. Open `chrome://extensions/`, click **Reload** on the extension card, check the version, and refresh the board tabs. [Release 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
 | Problem | What to check |
 | --- | --- |
@@ -190,24 +194,26 @@ Developers can run `npm test` from the repository root. [Engine credits and sour
 
 ## Français
 
-[**Coup précis 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4) · Google Chrome 116 ou version ultérieure sur ordinateur
+[**Coup précis 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) · Google Chrome 116 ou version ultérieure sur ordinateur
 
 Coup précis vous aide à étudier des positions sur Lichess et Chess.com. Stockfish 19 Lite fonctionne sur votre ordinateur. Une flèche verte indique le coup recommandé. Le panneau affiche l’évaluation, la profondeur de calcul et une suite possible.
 
-[**Nouveautés de la version 2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+[**Nouveautés de la version 2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
-L’extension vous signale désormais les nouvelles versions stables publiées sur GitHub. Pour lancer une vérification manuelle, cliquez sur le numéro de version sous le titre dans la fenêtre de l’extension ou dans le panneau latéral. Si vous utilisez une version antérieure, installez cette mise à jour à partir du ZIP en suivant les étapes ci-dessous.
+Dans la fenêtre de l’extension et le panneau latéral, le bouton **Télécharger le ZIP** récupère désormais la version indiquée directement depuis GitHub. Cela évite une redirection qui pouvait interrompre le téléchargement.
+
+Si le bouton ne fonctionne pas dans la version 2.2.4, [téléchargez directement le ZIP de la version 2.2.5](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). Extrayez l’archive, puis ouvrez `tochny-hod-2.2.5/extension`.
 
 ### Installation dans Google Chrome
 
 Le moteur est inclus dans l’archive. Vous pouvez installer l’extension sans Git, Node.js ni jeton Lichess.
 
-1. Ouvrez la page de publication, dépliez la section **Assets** et téléchargez [`Tochny-Hod-Chrome-2.2.4.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.4/Tochny-Hod-Chrome-2.2.4.zip). [Version 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+1. Ouvrez la page de publication, dépliez la section **Assets** et téléchargez [`Tochny-Hod-Chrome-2.2.5.zip`](https://github.com/6hemp/tochny-hod/releases/download/v2.2.5/Tochny-Hod-Chrome-2.2.5.zip). [Version 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) Si le téléchargement échoue, [téléchargez le ZIP directement depuis GitHub](https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/v2.2.5). Le dossier `extension` se trouve dans `tochny-hod-2.2.5`.
 2. Extrayez le ZIP dans un emplacement permanent, par exemple dans Documents. Sous Windows, faites un clic droit sur le ZIP et choisissez **Extraire tout**. Sous macOS, double-cliquez sur le fichier. Sous Linux, utilisez votre gestionnaire d’archives.
 3. Repérez le dossier **`extension`** dans le projet extrait. Il doit contenir directement le fichier `manifest.json`.
 4. Collez `chrome://extensions/` dans la barre d’adresse de Chrome et appuyez sur **Entrée**.
 5. Activez le **Mode développeur** en haut à droite. Cliquez sur **Charger l’extension non empaquetée** en haut à gauche.
-6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version [**2.2.4**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4) et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
+6. Sélectionnez le dossier **`extension`**. Vérifiez que la fiche de **Coup précis** affiche la version [**2.2.5**](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5) et que l’extension est activée. Le nom sur la fiche dépend de la langue de Chrome.
 7. Cliquez sur la pièce de puzzle à côté de la barre d’adresse et épinglez l’extension. Une tour apparaît dans la barre d’outils. Conservez le dossier extrait à cet emplacement pour que Chrome puisse charger les fichiers.
 
 ### Première analyse
@@ -259,7 +265,7 @@ Après une déconnexion imprévue, le débogueur se reconnecte à la demande. Ta
 
 Chrome utilise `alarms` et `storage` pour ces vérifications. L’extension demande à GitHub uniquement les informations sur la version, sans transmettre les positions ni les adresses des onglets. Elle conserve le résultat localement et réessaie plus tard si GitHub est indisponible. L’installation de la mise à jour depuis le ZIP reste manuelle.
 
-**Mise à jour.** Téléchargez le ZIP depuis **Assets** sur la page de publication, extrayez-le et remplacez le contenu du dossier `extension` installé en conservant son emplacement. Ouvrez `chrome://extensions/`, cliquez sur la flèche circulaire de la fiche, vérifiez la version et actualisez les onglets contenant un échiquier. [Version 2.2.4](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.4)
+**Mise à jour.** Extrayez le ZIP et repérez le dossier `extension` qui contient `manifest.json`. Copiez son contenu dans le dossier `extension` existant en remplaçant les fichiers au même emplacement. Ouvrez `chrome://extensions/`, cliquez sur la flèche circulaire de la fiche, vérifiez la version et actualisez les onglets contenant un échiquier. [Version 2.2.5](https://github.com/6hemp/tochny-hod/releases/tag/v2.2.5)
 
 | Problème | Vérification |
 | --- | --- |

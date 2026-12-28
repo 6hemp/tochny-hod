@@ -638,7 +638,9 @@ function setupUpdates() {
     $('downloadUpdate').hidden = !tag || !state.zip;
     if (tag) {
       $('releasePage').href = releases+'tag/'+tag;
-      $('downloadUpdate').href = releases+'download/'+tag+'/Tochny-Hod-Chrome-'+version+'.zip';
+      // The tagged tree includes the complete unpacked extension, including Stockfish.
+      // Go straight to GitHub's archive host to avoid the release asset redirect.
+      $('downloadUpdate').href = 'https://codeload.github.com/6hemp/tochny-hod/zip/refs/tags/'+tag;
     } else {
       $('releasePage').removeAttribute('href');
       $('downloadUpdate').removeAttribute('href');
